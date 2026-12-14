@@ -94,6 +94,33 @@ namespace Shared.Leaderboards.Tests
         }
 
         [Test]
+        public void AScoreKeptWhileOffline_GoesWhenTheGameAsks()
+        {
+            service.SetSignedIn(true);
+            service.SubmitSucceeds = false;
+            using var submitter = Submitter(string.Empty);
+            submitter.Submit(800);
+            service.SubmitSucceeds = true;
+
+            submitter.SendKept();
+
+            Assert.That(service.Submitted, Is.EqualTo(new[] { (World, 800L), (World, 800L) }));
+            Assert.That(unsent.Kept, Is.Empty);
+        }
+
+        [Test]
+        public void AskingToSendKeptScores_WhileSignedOut_SendsNothing()
+        {
+            unsent.Write(World, 800);
+            using var submitter = Submitter(string.Empty);
+
+            submitter.SendKept();
+
+            Assert.That(service.Submitted, Is.Empty);
+            Assert.That(unsent.Kept, Has.Count.EqualTo(1));
+        }
+
+        [Test]
         public void TheNextLaunch_SignedIn_SendsTheKeptScore()
         {
             unsent.Write(World, 800);

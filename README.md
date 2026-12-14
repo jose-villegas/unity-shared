@@ -11,7 +11,7 @@ Small Unity packages, one per folder under `Packages/`, each installed on its ow
 Add it to the project's `Packages/manifest.json` by git URL, pinned to a release tag:
 
 ```json
-"com.sharedkit.leaderboards": "https://github.com/jose-villegas/unity-shared.git?path=/Packages/com.sharedkit.leaderboards#leaderboards/v0.1.0"
+"com.sharedkit.leaderboards": "https://github.com/jose-villegas/unity-shared.git?path=/Packages/com.sharedkit.leaderboards#leaderboards/v0.1.1"
 ```
 
 To run a package's tests in the project, list it under `testables` in the same manifest.

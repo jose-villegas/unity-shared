@@ -9,7 +9,7 @@ namespace Shared.Leaderboards
     /// one, the country's (<see cref="LeaderboardTargets"/>). The service keeps each player's best, so sending every
     /// round costs nothing. For each board the score is kept as the best unsent one (<see cref="IUnsentScoreStore"/>)
     /// before it goes, and let go once the service has it, so one that can't be sent goes again once the player is
-    /// signed in, at this launch or a later one. Bots never send: the HUD records only the player's rounds.
+    /// signed in, at this launch or a later one, and whenever the game asks (<see cref="SendKept"/>).
     /// </summary>
     public sealed class LeaderboardSubmitter : IDisposable
     {
@@ -27,10 +27,7 @@ namespace Shared.Leaderboards
             this.unsent = unsent;
             this.targets = targets;
             this.service.SignedInChanged += OnSignedInChanged;
-            if (service.SignedIn)
-            {
-                SendKept();
-            }
+            SendKept();
         }
 
         public void Dispose()
@@ -64,18 +61,19 @@ namespace Shared.Leaderboards
             }
         }
 
-        private void OnSignedInChanged(bool signedIn)
+        /// <summary>
+        /// Sends again each score kept for a board this launch sends to, when the player is signed in; signed out,
+        /// they go at sign-in. Scores also go at launch and at sign-in on their own; calling this as a run starts
+        /// sends one kept while the player was signed in but offline without waiting for the next score. A score
+        /// kept for a board this launch doesn't send to (another build's, or a country the phone has left) stays.
+        /// </summary>
+        public void SendKept()
         {
-            if (signedIn)
+            if (!service.SignedIn)
             {
-                SendKept();
+                return;
             }
-        }
 
-        // A score kept for a board this launch doesn't send to (the other build's, or a country the phone has left)
-        // stays where it is.
-        private void SendKept()
-        {
             foreach (var target in targets.All)
             {
                 if (unsent.TryLoad(target, out var score))
@@ -126,6 +124,14 @@ namespace Shared.Leaderboards
             }
 
             Sent?.Invoke(target);
+        }
+
+        private void OnSignedInChanged(bool signedIn)
+        {
+            if (signedIn)
+            {
+                SendKept();
+            }
         }
     }
 }

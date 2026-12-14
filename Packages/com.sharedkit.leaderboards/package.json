@@ -1,6 +1,6 @@
 {
   "name": "com.sharedkit.leaderboards",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "displayName": "Leaderboards",
   "description": "World and country leaderboards over Google Play Games, with scores kept until sent. Plain Task and C# events; no UniTask, UniRx or DI container.",
   "unity": "6000.0",
