@@ -1,0 +1,19 @@
+{
+    "name": "Shared.IntroVideo.Editor",
+    "rootNamespace": "Shared.IntroVideo.Editor",
+    "references": [
+        "Shared.IntroVideo",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

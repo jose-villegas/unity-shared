@@ -1,10 +1,13 @@
 # unity-shared
 
-Small Unity packages, one per folder under `Packages/`, each installed on its own by git URL. MIT licensed (see `LICENSE`).
+Small Unity packages, one per folder under `Packages/`, each installed on its own by git URL. MIT licensed (see `LICENSE`),
+except `com.google.play.games`, Google's plugin, which keeps its Apache 2.0 licence.
 
 | Package | What it is |
 |---|---|
-| [`com.sharedkit.leaderboards`](Packages/com.sharedkit.leaderboards/README.md) | World and country leaderboards over Google Play Games, with scores kept until sent |
+| [`com.google.play.games`](Packages/com.google.play.games/README.md) | Google's Play Games plugin for Unity 2.3.0 as a package, its post-build dialog a warning |
+| [`com.sharedkit.introvideo`](Packages/com.sharedkit.introvideo/README.md) | A video played once as the app opens, over the first screen while it loads, and a baker that renders an HTML animation to it |
+| [`com.sharedkit.leaderboards`](Packages/com.sharedkit.leaderboards/README.md) | World and country leaderboards over Google Play Games: scores kept until sent, a scoreboard's logic, and a script that makes the country boards |
 | [`com.sharedkit.localization`](Packages/com.sharedkit.localization/README.md) | Text in many languages from plain-text tables, with plurals, the device's language picked automatically, self-updating TextMesh Pro labels and fallback fonts for other scripts |
 
 ## Using a package
@@ -22,6 +25,8 @@ To work on a package from inside a project, point the manifest at a local checko
 committing the project.
 
 ## Rules for a shared package
+
+These hold for every package but `com.google.play.games`, which is Google's code, changed only where its README says.
 
 - Runtime code uses plain `Task` and C# events, with no third-party dependencies such as UniTask, UniRx, VContainer
   or MessagePipe. A project that uses them wraps the package at its edge.

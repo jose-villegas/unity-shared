@@ -1,0 +1,12 @@
+{
+  "name": "com.sharedkit.introvideo",
+  "version": "0.1.0",
+  "displayName": "Intro Video",
+  "description": "A video played once as the app opens, over the first screen while it loads, built into a scene by an editor call; and a baker that renders an HTML animation to that video. Plain C# events; no UniRx or DI container.",
+  "unity": "6000.0",
+  "license": "MIT",
+  "dependencies": {
+    "com.unity.ugui": "2.0.0",
+    "com.unity.modules.video": "1.0.0"
+  }
+}
