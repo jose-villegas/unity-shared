@@ -1,0 +1,11 @@
+{
+  "name": "com.sharedkit.localization",
+  "version": "0.1.0",
+  "displayName": "Localization",
+  "description": "A game's text in many languages from plain-text tables: named placeholders, CLDR plurals, the device's language picked automatically or the player's choice kept, TextMesh Pro labels that rewrite themselves, fallback fonts for other scripts, and a snapping list for a language picker. Plain C# events; no UniRx or DI container.",
+  "unity": "6000.0",
+  "license": "MIT",
+  "dependencies": {
+    "com.unity.ugui": "2.0.0"
+  }
+}

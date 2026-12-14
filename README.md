@@ -5,6 +5,7 @@ Small Unity packages, one per folder under `Packages/`, each installed on its ow
 | Package | What it is |
 |---|---|
 | [`com.sharedkit.leaderboards`](Packages/com.sharedkit.leaderboards/README.md) | World and country leaderboards over Google Play Games, with scores kept until sent |
+| [`com.sharedkit.localization`](Packages/com.sharedkit.localization/README.md) | Text in many languages from plain-text tables, with plurals, the device's language picked automatically, self-updating TextMesh Pro labels and fallback fonts for other scripts |
 
 ## Using a package
 
