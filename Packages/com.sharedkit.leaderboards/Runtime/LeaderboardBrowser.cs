@@ -245,9 +245,20 @@ namespace Shared.Leaderboards
                 page = LeaderboardPage.Without(LeaderboardStatus.Failed);
             }
 
-            if (question == asked && IsOpen && page != null)
+            if (question != asked || !IsOpen || page == null)
+            {
+                return;
+            }
+
+            // Nothing awaits this task, so a handler's exception thrown here would vanish with it, the panel left
+            // loading; it is logged instead.
+            try
             {
                 Show(Read(region, span, target, page));
+            }
+            catch (Exception exception)
+            {
+                LeaderboardLog.LogWarn("A Shown handler failed: " + exception);
             }
         }
 

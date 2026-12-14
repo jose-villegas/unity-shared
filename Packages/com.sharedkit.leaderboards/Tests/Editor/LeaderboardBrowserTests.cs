@@ -91,6 +91,35 @@ namespace Shared.Leaderboards.Tests
         }
 
         [Test]
+        public void AShownHandlerThatThrowsOnAnAnswer_IsLogged()
+        {
+            var warnings = new List<string>();
+            var kept = LeaderboardLog.Warn;
+            LeaderboardLog.Warn = warnings.Add;
+            try
+            {
+                service.HoldLoads = true;
+                using var browser = Browser(string.Empty);
+                browser.Shown += answer =>
+                {
+                    if (answer.Showing != LeaderboardShowing.Loading)
+                    {
+                        throw new InvalidOperationException("the panel broke");
+                    }
+                };
+                browser.Open();
+                service.PendingLoads.Dequeue().SetResult(SamplePages.Of(3));
+
+                Assert.That(browser.Last.Showing, Is.EqualTo(LeaderboardShowing.Rows));
+                Assert.That(warnings, Has.Some.Contains("the panel broke"));
+            }
+            finally
+            {
+                LeaderboardLog.Warn = kept;
+            }
+        }
+
+        [Test]
         public void OnlyTheAnswerForThePageLastAskedFor_IsShown()
         {
             service.HoldLoads = true;
