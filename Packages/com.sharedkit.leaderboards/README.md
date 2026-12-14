@@ -44,5 +44,5 @@ var submitter = new LeaderboardSubmitter(service, new PlayerPrefsUnsentScoreStor
 everywhere else it returns the stand-in. The stand-in's sample page, given one, lets the scoreboard be tried
 without a device.
 
-`LeaderboardSettings` reads both games' serialized field names (`liveBoardId` and `_liveBoardId`, and so on), so an
-existing settings asset keeps its ids once its script reference points at the package's.
+`LeaderboardSettings` also reads its fields under underscore-prefixed names (`_liveBoardId` for `liveBoardId`, and so
+on), so a settings asset saved with that naming keeps its ids once its script reference points at the package's.
