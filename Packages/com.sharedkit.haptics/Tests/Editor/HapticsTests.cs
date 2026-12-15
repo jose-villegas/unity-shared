@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 
 namespace Shared.Haptics.Tests
@@ -101,6 +102,38 @@ namespace Shared.Haptics.Tests
             haptics.Play(Tick);
 
             Assert.That(haptics.Play(Tick), Is.True);
+        }
+
+        [Test]
+        public void ABlast_LastsItsWholeLength_StrongAtFirst_ThenFades()
+        {
+            ShapedWaveform.Build(HapticPrimitive.Blast, 0.8f, 500, out var timings, out var amplitudes);
+
+            Assert.That(timings.Sum(), Is.EqualTo(500));
+            Assert.That(amplitudes, Has.Length.EqualTo(timings.Length));
+            Assert.That(amplitudes[0], Is.EqualTo(204));
+            Assert.That(amplitudes, Is.Ordered.Descending);
+            Assert.That(amplitudes[^1], Is.InRange(1, 20));
+        }
+
+        [Test]
+        public void ASwell_LastsItsWholeLength_AndRisesToItsStrengthAtItsEnd()
+        {
+            ShapedWaveform.Build(HapticPrimitive.Swell, 0.8f, 200, out var timings, out var amplitudes);
+
+            Assert.That(timings.Sum(), Is.EqualTo(200));
+            Assert.That(amplitudes, Is.Ordered.Ascending);
+            Assert.That(amplitudes[0], Is.InRange(1, 40));
+            Assert.That(amplitudes[^1], Is.EqualTo(204));
+        }
+
+        [TestCase(1, 25)]
+        [TestCase(160, 150)]
+        [TestCase(165, 175)]
+        [TestCase(500, 500)]
+        public void AShapedPulse_LastsTheNearestWholeSteps_AtLeastOne(int asked, int played)
+        {
+            Assert.That(ShapedWaveform.WholeSteps(asked), Is.EqualTo(played));
         }
 
         [Test]

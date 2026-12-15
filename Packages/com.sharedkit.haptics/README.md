@@ -2,18 +2,20 @@
 
 Short vibrations for a game's events, scaled by the player's intensity setting.
 
-- **Pulses.** A `HapticPulse` is one vibration: its `Primitive` (the feel: a tick, a click, a thud, a swell), its
-  `Strength` at full intensity, and its length in `Milliseconds`. A game keeps one per event, serialized where it
-  tunes them.
+- **Pulses.** A `HapticPulse` is one vibration: its `Primitive` (the feel: a tick, a click, a thud, a swell, a
+  blast), its `Strength` at full intensity, and its length in `Milliseconds`. A game keeps one per event, serialized
+  where it tunes them.
 - **Playing.** `Haptics.Play(pulse)` plays it at `Strength × Intensity`; an `Intensity` of 0 turns haptics off. A
   pulse weaker than one still running is dropped, so a stream of light ticks never cuts a heavy knock short, and a
   stronger one replaces it. `Supported` says whether the device can vibrate, for a game to hide its setting where it
   can't.
 - **Android.** A pulse plays as Android's haptic primitive where the phone has it (Android 11 and later, on a motor
-  that supports it), else as a one-shot of its length at its strength, else (a motor with one strength, or before
-  Android 8) as a plain vibration, shortened for a weaker pulse. Effects are made once and kept, so a pulse allocates
-  nothing. Pulses play as media vibrations (a game's audio usage before Android 13), as Android asks of a game: a
-  vibration that names no usage counts as touch feedback, which a phone with Touch feedback off drops. The package's
+  that supports it). Those have lengths of their own; a `Blast`, a strong punch fading away, and a `Swell`, a rise to
+  its end, are made here and last as long as their pulse, to the nearest 25 ms, on a motor with more than one
+  strength. A pulse the phone can't play that way is a one-shot of its length at its strength, else (a motor with one
+  strength, or before Android 8) a plain vibration, shortened for a weaker pulse. Effects are made once and kept, so a
+  pulse allocates nothing. Pulses play as media vibrations (a game's audio usage before Android 13), as Android asks
+  of a game: a vibration that names no usage counts as touch feedback, which a phone with Touch feedback off drops. The package's
   Android library adds the `VIBRATE` permission to the app's manifest.
 - **The web.** The browser's `navigator.vibrate`, on a touch screen whose browser has it (Android's, not iOS
   Safari's), after the player's first tap. It has one strength, so a weaker pulse is a shorter one.
