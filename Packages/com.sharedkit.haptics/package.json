@@ -1,6 +1,6 @@
 {
   "name": "com.sharedkit.haptics",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "displayName": "Haptics",
   "description": "Short vibrations for game events, scaled by a player's intensity setting: Android's haptic primitives where the phone has them, a plain vibration where it doesn't, and the browser's vibrate on the web. Plain C#; no UniRx or DI container.",
   "unity": "6000.0",

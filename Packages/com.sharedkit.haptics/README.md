@@ -12,7 +12,9 @@ Short vibrations for a game's events, scaled by the player's intensity setting.
 - **Android.** A pulse plays as Android's haptic primitive where the phone has it (Android 11 and later, on a motor
   that supports it), else as a one-shot of its length at its strength, else (a motor with one strength, or before
   Android 8) as a plain vibration, shortened for a weaker pulse. Effects are made once and kept, so a pulse allocates
-  nothing. The package's Android library adds the `VIBRATE` permission to the app's manifest.
+  nothing. Pulses play as media vibrations (a game's audio usage before Android 13), as Android asks of a game: a
+  vibration that names no usage counts as touch feedback, which a phone with Touch feedback off drops. The package's
+  Android library adds the `VIBRATE` permission to the app's manifest.
 - **The web.** The browser's `navigator.vibrate`, on a touch screen whose browser has it (Android's, not iOS
   Safari's), after the player's first tap. It has one strength, so a weaker pulse is a shorter one.
 - **Elsewhere** nothing plays and `Supported` is false. In the Editor `Supported` is true and nothing plays, so a

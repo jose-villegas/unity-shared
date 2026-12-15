@@ -10,20 +10,26 @@ namespace Shared.Haptics
     /// that supports it); else as a one-shot of its length at its strength (Android 8 and later), shortened instead
     /// where the motor has one strength; else as a plain vibration of its length. Each effect is made once per
     /// strength step and kept, and played through a cached JNI method, so a pulse allocates nothing.
+    /// Pulses play as media (a game's, on Android 8 to 12): Android files a vibration that names no usage as touch
+    /// feedback, which a phone with Touch feedback off drops, though the game's own setting asks for it.
     /// </summary>
     internal sealed class AndroidHapticsOutput : IHapticsOutput
     {
         private const int Steps = 20;
         private const int EffectApi = 26;
         private const int CompositionApi = 30;
+        private const int VibrationAttributesApi = 33;
+        private const int UsageMedia = 19;
+        private const int UsageGame = 14;
         private const int PrimitiveIds = 9;
         private const long Composed = 1L << 62;
 
         private readonly Dictionary<long, AndroidJavaObject> effects = new();
         private readonly bool[] primitives = new bool[PrimitiveIds];
-        private readonly jvalue[] args = new jvalue[1];
+        private readonly jvalue[] args = new jvalue[2];
         private readonly AndroidJavaObject vibrator;
         private readonly AndroidJavaClass effectClass;
+        private readonly AndroidJavaObject usage;
         private readonly IntPtr vibrate;
         private readonly bool amplitude;
 
@@ -45,7 +51,10 @@ namespace Shared.Haptics
                 {
                     effectClass = new AndroidJavaClass("android.os.VibrationEffect");
                     amplitude = vibrator.Call<bool>("hasAmplitudeControl");
-                    vibrate = AndroidJNI.GetMethodID(vibrator.GetRawClass(), "vibrate", "(Landroid/os/VibrationEffect;)V");
+                    usage = Usage(sdk);
+                    var attributes = sdk >= VibrationAttributesApi ? "Landroid/os/VibrationAttributes;" : "Landroid/media/AudioAttributes;";
+                    vibrate = AndroidJNI.GetMethodID(vibrator.GetRawClass(), "vibrate", "(Landroid/os/VibrationEffect;" + attributes + ")V");
+                    args[1].l = usage.GetRawObject();
                 }
 
                 if (sdk >= CompositionApi)
@@ -97,6 +106,19 @@ namespace Shared.Haptics
                 Supported = false;
                 HapticsLog.LogWarn("Haptics are off: " + exception.Message);
             }
+        }
+
+        private static AndroidJavaObject Usage(int sdk)
+        {
+            if (sdk >= VibrationAttributesApi)
+            {
+                using var attributes = new AndroidJavaClass("android.os.VibrationAttributes");
+                return attributes.CallStatic<AndroidJavaObject>("createForUsage", UsageMedia);
+            }
+
+            using var builder = new AndroidJavaObject("android.media.AudioAttributes$Builder");
+            using var withUsage = builder.Call<AndroidJavaObject>("setUsage", UsageGame);
+            return builder.Call<AndroidJavaObject>("build");
         }
 
         private AndroidJavaObject Effect(HapticPrimitive primitive, int step, int milliseconds)
