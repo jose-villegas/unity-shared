@@ -1,9 +1,12 @@
+using System.Collections;
 using System.IO;
 using NUnit.Framework;
 using Shared.Baiyuandian.Editor;
 using Shared.IntroVideo.Editor;
 using UnityEditor;
 using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.TestTools;
 using UnityEngine.UI;
 using UnityEngine.Video;
 
@@ -114,18 +117,45 @@ namespace Shared.Baiyuandian.Tests
                 Assert.IsNull(intro.GetComponent<VideoPlayer>().clip);
                 Assert.AreEqual(16f / 9f, intro.GetComponentInChildren<AspectRatioFitter>().aspectRatio);
                 Assert.AreSame(intro.Sound, intro.GetComponent<VideoPlayer>().GetTargetAudioSource(0));
-                var picture = intro.GetComponentInChildren<RawImage>().rectTransform;
-                var backdrop = intro.GetComponentInChildren<Image>().rectTransform;
-                BaiyuandianIntro.Fit(picture, new UnityEngine.Vector2(1920, 1080));
-                Assert.AreEqual(UnityEngine.Vector3.one * 0.5f, picture.localScale);
-                Assert.AreEqual(UnityEngine.Vector3.one, backdrop.localScale);
-                BaiyuandianIntro.Fit(picture, new UnityEngine.Vector2(1080, 1920));
-                Assert.AreEqual(UnityEngine.Vector3.one, picture.localScale);
             }
             finally
             {
                 EditorSceneManager.ClosePreviewScene(scene);
             }
+        }
+
+        [UnityTest]
+        public IEnumerator LandscapeScalesThePictureOnEnableAndRotation()
+        {
+            yield return new EnterPlayMode();
+            var preview = BaiyuandianIntro.EditorPreview;
+            var root = new GameObject("Intro", typeof(RectTransform));
+            root.SetActive(false);
+            try
+            {
+                var bounds = (RectTransform)root.transform;
+                bounds.sizeDelta = new Vector2(1920, 1080);
+                var picture = new GameObject("Screen", typeof(RawImage)).GetComponent<RectTransform>();
+                picture.SetParent(bounds, false);
+                var intro = root.AddComponent<BaiyuandianIntro>();
+                var fields = new SerializedObject(intro);
+                fields.FindProperty("player").objectReferenceValue = root.AddComponent<VideoPlayer>();
+                fields.ApplyModifiedPropertiesWithoutUndo();
+                // Exercise Awake and OnEnable; destroy before Start requests the decoder.
+                BaiyuandianIntro.EditorPreview = () => Path.GetFullPath("preview.mp4");
+                root.SetActive(true);
+                Assert.AreEqual(Vector3.one * 0.5f, picture.localScale);
+                Assert.AreEqual(Vector3.one, bounds.localScale);
+                Assert.AreEqual(Vector2.one * 0.5f, picture.pivot);
+                bounds.sizeDelta = new Vector2(1080, 1920);
+                Assert.AreEqual(Vector3.one, picture.localScale);
+            }
+            finally
+            {
+                BaiyuandianIntro.EditorPreview = preview;
+                Object.DestroyImmediate(root);
+            }
+            yield return new ExitPlayMode();
         }
     }
 }
