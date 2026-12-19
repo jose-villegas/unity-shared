@@ -1,0 +1,5 @@
+{
+    "name": "Shared.Baiyuandian.Editor",
+    "references": ["Shared.Baiyuandian", "Shared.IntroVideo", "Shared.IntroVideo.Editor"],
+    "includePlatforms": ["Editor"]
+}
