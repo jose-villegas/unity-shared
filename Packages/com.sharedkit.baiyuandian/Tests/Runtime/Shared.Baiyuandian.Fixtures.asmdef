@@ -1,0 +1,6 @@
+{
+    "name": "Shared.Baiyuandian.Fixtures",
+    "references": ["Shared.Baiyuandian", "Shared.IntroVideo", "UnityEngine.TestRunner"],
+    "autoReferenced": false,
+    "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}

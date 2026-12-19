@@ -1,6 +1,8 @@
 using System.IO;
 using NUnit.Framework;
 using Shared.Baiyuandian.Editor;
+using Shared.IntroVideo.Editor;
+using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine.UI;
 using UnityEngine.Video;
@@ -9,6 +11,33 @@ namespace Shared.Baiyuandian.Tests
 {
     public class StudioTests
     {
+        [Test]
+        public void BuildRecognizesAFirstSceneWithOnlyAGameSubclass()
+        {
+            var path = AssetDatabase.GenerateUniqueAssetPath("Assets/IntroTest.unity");
+            var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            GameIntro intro = null;
+            try
+            {
+                Assert.IsTrue(EditorSceneManager.SaveScene(scene, path, true));
+                Assert.IsFalse(StudioBuilder.UsesIntro(path));
+                var layout = IntroVideoLayout.Default;
+                layout.Name = System.Guid.NewGuid().ToString();
+                intro = IntroVideoBuilder.Build<GameIntro>(scene, null, layout);
+                Assert.IsTrue(EditorSceneManager.SaveScene(scene, path, true));
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+                Assert.IsTrue(StudioBuilder.UsesIntro(path));
+            }
+            finally
+            {
+                if (intro != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(intro.gameObject);
+                }
+                AssetDatabase.DeleteAsset(path);
+            }
+        }
+
         [Test]
         public void FailedBakeIsDiscardedAndUnchangedInputUsesTheVerifiedVideo()
         {

@@ -40,12 +40,28 @@ namespace Shared.Baiyuandian.Editor
             {
                 return;
             }
-            const string script = "Packages/com.sharedkit.baiyuandian/Runtime/BaiyuandianIntro.cs";
-            if (System.Array.IndexOf(AssetDatabase.GetDependencies(build.scenes[0]), script) < 0)
+            if (UsesIntro(build.scenes[0]))
             {
-                return;
+                context.AddAdditionalPathToStreamingAssets(StudioBake.Video(), BaiyuandianIntro.FileName);
             }
-            context.AddAdditionalPathToStreamingAssets(StudioBake.Video(), BaiyuandianIntro.FileName);
+        }
+
+        internal static bool UsesIntro(string scene)
+        {
+            // Games may subclass the view for mixer routing or benchmark skips.
+            foreach (var path in AssetDatabase.GetDependencies(scene))
+            {
+                if (!path.EndsWith(".cs", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                var script = AssetDatabase.LoadAssetAtPath<MonoScript>(path);
+                if (script != null && typeof(BaiyuandianIntro).IsAssignableFrom(script.GetClass()))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 }
