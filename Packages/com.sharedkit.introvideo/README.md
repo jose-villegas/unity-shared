@@ -28,6 +28,8 @@ baker that renders an HTML animation to that video.
 
 ## Wiring it in a game
 
+For a video generated at build time, override `SetSource(VideoPlayer)` to assign a URL and return whether playback can proceed. The [Baiyuandian package](../com.sharedkit.baiyuandian/README.md) supplies the studio animation and build integration.
+
 ```csharp
 // The game's own intro: when not to play, and where its sound goes.
 public sealed class StudioIntro : IntroVideo

@@ -22,7 +22,6 @@ const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
 
-const PORT = 9333;
 const CHROME = process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const FFMPEG = process.env.FFMPEG || "ffmpeg";
 const USAGE = "usage: node bake.js PAGE.html --out DIR [--name NAME] [--sound FILE.wav] [--fps 60] [--size 1080x1920] [--mux]";
@@ -70,10 +69,12 @@ function options(argv) {
   };
 }
 
-async function devtools() {
+async function devtools(profile, chrome) {
   for (let i = 0; i < 100; i++) {
+    if (chrome.exitCode !== null || !chrome.pid) throw new Error("Check the CHROME executable path");
     try {
-      const targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
+      const port = Number(fs.readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n")[0]);
+      const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
       const page = targets.find(t => t.type === "page");
       if (page) {
         return page.webSocketDebuggerUrl;
@@ -89,6 +90,10 @@ async function devtools() {
 function session(url) {
   const ws = new WebSocket(url);
   const waiting = new Map();
+  ws.onclose = () => {
+    for (const { reject } of waiting.values()) reject(new Error("Chrome closed during capture"));
+    waiting.clear();
+  };
   let next = 1;
   ws.onmessage = e => {
     const msg = JSON.parse(e.data);
@@ -127,10 +132,12 @@ async function bakeFrames(o) {
   fs.mkdirSync(o.frames, { recursive: true });
 
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "intro-bake-"));
-  const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
+  const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
     "--hide-scrollbars", "--force-device-scale-factor=1", "about:blank"], { stdio: "ignore" });
+  chrome.on("error", error => console.error(error.message));
+  const deadline = setTimeout(() => chrome.kill(), 15 * 60 * 1000);
   try {
-    const { opened, send, close } = session(await devtools());
+    const { opened, send, close } = session(await devtools(profile, chrome));
     await opened;
     await send("Emulation.setDeviceMetricsOverride", { width: o.width, height: o.height, deviceScaleFactor: 1, mobile: false });
     await send("Page.enable");
@@ -161,7 +168,12 @@ async function bakeFrames(o) {
     close();
     console.log(`${count} frames, ${o.width}×${o.height} at ${o.fps} fps`);
   } finally {
-    chrome.kill();
+    clearTimeout(deadline);
+    if (chrome.pid && chrome.exitCode === null && chrome.signalCode === null) {
+      chrome.kill();
+      await new Promise(resolve => chrome.once("exit", resolve));
+    }
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
@@ -174,16 +186,19 @@ function mux(o) {
     args.push("-i", o.sound, "-c:a", "aac", "-b:a", "192k", "-shortest");
   }
   args.push("-c:v", "libx264", "-preset", "slow", "-crf", "14", "-pix_fmt", "yuv420p", "-movflags", "+faststart", o.video);
-  execFileSync(FFMPEG, args, { stdio: "inherit" });
+  execFileSync(FFMPEG, args, { stdio: "inherit", timeout: 240000 });
   console.log(o.video);
 }
 
-async function main() {
-  const o = options(process.argv.slice(2));
+async function main(args) {
+  const o = options(args);
   if (!o.mux) {
     await bakeFrames(o);
   }
   mux(o);
 }
 
-main().catch(e => { console.error(e.message); process.exit(1); });
+module.exports = main;
+if (require.main === module) {
+  main(process.argv.slice(2)).catch(e => { console.error(e.message); process.exit(1); });
+}

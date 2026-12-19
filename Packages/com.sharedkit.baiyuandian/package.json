@@ -1,0 +1,11 @@
+{
+  "name": "com.sharedkit.baiyuandian",
+  "version": "0.1.0",
+  "displayName": "Baiyuandian Studio Intro",
+  "description": "Bakes the studio animation and speech into a cached video at player build time.",
+  "unity": "6000.0",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "dependencies": {
+    "com.sharedkit.introvideo": "0.2.0"
+  }
+}

@@ -1,0 +1,4 @@
+{
+    "name": "Shared.Baiyuandian",
+    "references": ["Shared.IntroVideo"]
+}

@@ -43,7 +43,7 @@ namespace Shared.IntroVideo
 
         protected virtual void Awake()
         {
-            if (!Plays(played, player != null && player.clip != null, Application.platform) || !ShouldPlay())
+            if (!Plays(played, player != null, Application.platform) || !ShouldPlay() || !SetSource(player))
             {
                 // Inactive first, so its Start never runs.
                 gameObject.SetActive(false);
@@ -78,6 +78,12 @@ namespace Shared.IntroVideo
             return true;
         }
 
+        /// <summary>Override to assign a build-generated video URL. Return false to skip an unavailable source.</summary>
+        protected virtual bool SetSource(VideoPlayer source)
+        {
+            return source.clip != null;
+        }
+
         /// <summary>Whether a video plays: once an app opening, with a clip, and not on the web.</summary>
         internal static bool Plays(bool playedAlready, bool hasClip, RuntimePlatform platform)
         {
@@ -96,7 +102,9 @@ namespace Shared.IntroVideo
         {
             screen.texture = source.texture;
             screen.enabled = true;
-            deadline = Time.unscaledTime + (float)source.clip.length + EndGrace;
+            var duration = source.length;
+            deadline = Time.unscaledTime + (duration > 0 && !double.IsInfinity(duration)
+                ? (float)duration : StartGrace) + EndGrace;
         }
 
         private void OnFinished(VideoPlayer source)

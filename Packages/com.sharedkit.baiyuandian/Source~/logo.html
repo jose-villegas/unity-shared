@@ -1,0 +1,1312 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bǎiyuándiàn studio logo</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; font-family: system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+  #frame { position: relative; width: min(96vw, 170vh); }
+  svg { width: 100%; height: auto; display: block; }
+  /* Over the whole page, brightening what is under it. */
+  #light { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh;
+           pointer-events: none; }
+  button { font: 600 15px system-ui, sans-serif; padding: 8px 22px; border-radius: 999px; border: 2px solid #6b2a16;
+           background: #fbe6c4; color: #6b2a16; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="frame">
+<svg id="stage" viewBox="0 0 1672 941" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <defs>
+    <clipPath id="windowClip"><rect x="505" y="236" width="660" height="430" rx="6"/></clipPath>
+    <radialGradient id="shadowGrad"><stop offset="0" stop-color="#5a3a1e" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#5a3a1e" stop-opacity="0"/></radialGradient>
+    <radialGradient id="fruitShadowGrad"><stop offset="0" stop-color="#1a2408" stop-opacity=".85"/>
+      <stop offset=".55" stop-color="#1a2408" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#1a2408" stop-opacity="0"/></radialGradient>
+  </defs>
+  <ellipse id="storeShadow" cx="836" cy="872" rx="470" ry="26" fill="url(#shadowGrad)" opacity="0"/>
+  <ellipse id="capyShadow" cx="690" cy="805" rx="115" ry="16" fill="url(#shadowGrad)" opacity="0"/>
+  <g id="world"></g>
+</svg>
+<canvas id="light"></canvas>
+</div>
+<button id="replay">Replay</button>
+<script>
+// Each piece is its own traced SVG (svg/), placed in the 1672×941 frame. Sizes are [source width, height].
+const SRC = {
+  arch_frame: [2092, 495], capybara_hand: [846, 1026], capybara_body: [783, 1479], characters: [1975, 563],
+  characters_bai: [626, 563], characters_yuan: [706, 563], characters_dian: [643, 563],
+  counter: [2080, 562], counter_sign: [1486, 345], left_column: [432, 1991], left_sign: [562, 2041], macaw_body: [774, 1408],
+  macaw_perched: [771, 1403], macaw_wing_far: [1673, 824], macaw_wing_near: [1431, 957], mango: [752, 910],
+  right_column: [495, 1985], right_sign: [516, 1951], top_beam: [2034, 261], top_sign: [1694, 691],
+  window_scene: [1483, 864], palm_left: [494, 819], palm_right: [491, 815], sun: [304, 304],
+  pineapple: [591, 1005], bananas: [1089, 838], papaya: [1465, 716], coconut: [782, 920], passion_fruit: [1101, 906],
+  guava: [1030, 879],
+};
+const NS = "http://www.w3.org/2000/svg";
+const href = name => `svg/${name}.svg`;
+const world = document.getElementById("world");
+
+// A piece: an outer group the animation transforms (about a pivot in frame coordinates) around an image placed at
+// x, y with width w (height from the art's own proportions unless h is given). flip mirrors it in place.
+function piece(name, x, y, w, opts = {}) {
+  const [sw, sh] = SRC[name];
+  const h = opts.h ?? w * sh / sw;
+  const outer = document.createElementNS(NS, "g");
+  const inner = document.createElementNS(NS, "g");
+  const img = document.createElementNS(NS, "image");
+  img.setAttribute("href", href(name));
+  img.setAttribute("width", w);
+  img.setAttribute("height", h);
+  img.setAttribute("preserveAspectRatio", opts.par ?? "none");
+  inner.setAttribute("transform", opts.flip
+    ? `translate(${x + w} ${y}) scale(-1 1)` : `translate(${x} ${y})`);
+  inner.appendChild(img);
+  outer.appendChild(inner);
+  (opts.parent ?? world).appendChild(outer);
+  const p = { el: outer, x, y, w, h,
+    // A point given as fractions of the placed box (after the flip), in frame coordinates.
+    at: (fx, fy) => [x + fx * w, y + fy * h] };
+  p.pivot = opts.pivot ? p.at(...opts.pivot) : p.at(0.5, 0.5);
+  return p;
+}
+
+function group(parent = world) {
+  const g = document.createElementNS(NS, "g");
+  parent.appendChild(g);
+  return g;
+}
+
+// Back to front.
+const windowGroup = group();
+windowGroup.setAttribute("clip-path", "url(#windowClip)");
+// The window's view and its two palms were one picture (pieces/window_scene_palms.png), split by split_palms.py;
+// each piece is placed by where it was cropped from that picture, which fills 490,226 to 1190,678 here.
+function fromScene(name, x0, y0, opts = {}) {
+  const sx = 700 / 1436, sy = 452 / 831;
+  const [w, h] = SRC[name];
+  return piece(name, 490 + (x0 - 50) * sx, 226 + (y0 - 94) * sy, w * sx, { ...opts, h: h * sy });
+}
+const sceneP = fromScene("window_scene", 27, 82, { parent: windowGroup });
+// The palms sway about the foot of the trunk (picture pixels 235,880 and 1298,880).
+const palmL = fromScene("palm_left", 50, 94, { parent: sceneP.el, pivot: [(235 - 50) / 494, (880 - 94) / 819] });
+const palmR = fromScene("palm_right", 995, 97, { parent: sceneP.el, pivot: [(1298 - 995) / 491, (880 - 97) / 815] });
+// The sun is a piece of its own too (split_palms.py), placed where it was painted, behind the sea and the palms. It
+// sets: it is cut off at the horizon (frame y 452.3, the first row of sea in the picture), so it sinks behind it.
+const skyClip = document.createElementNS(NS, "clipPath");
+skyClip.id = "skyClip";
+skyClip.innerHTML = '<rect x="0" y="0" width="1672" height="452.3"/>';
+document.querySelector("svg defs").appendChild(skyClip);
+const sunSky = group(sceneP.el);
+sunSky.setAttribute("clip-path", "url(#skyClip)");
+sceneP.el.insertBefore(sunSky, palmL.el);
+const sunP = fromScene("sun", 610, 388, { parent: sunSky });
+// How far above where it was painted the sun starts, as the view opens.
+const SUN_HIGH = 150;
+// The sky follows the sun as a sky over the sea does through an afternoon: deep blue paling to haze at the horizon
+// while the sun is high, softer with cream low down later, blue-grey over peach and gold in the golden hour, and the
+// painted sunset once the sun is down. It is laid over the painted sky in colour alone, keeping the paint's light and
+// streaks. Each key: how high the sun is (1 high, 0 set), and the sky's top, middle and horizon.
+const SKY = {
+  keys: [
+    { at: 1, colours: ["#3b82c4", "#7db9e3", "#d6ecf5"] },
+    { at: 0.65, colours: ["#5a9bd0", "#a9d0e8", "#f3ecd0"] },
+    { at: 0.35, colours: ["#8fb3cf", "#f2d7a6", "#ffd27a"] },
+  ],
+};
+const skyGrad = svgEl("linearGradient", { id: "skyTint", gradientUnits: "userSpaceOnUse", x1: 0, x2: 0,
+  y1: sceneP.y, y2: 452.3 }, document.querySelector("svg defs"));
+const skyStops = [0, 0.6, 1].map(o => svgEl("stop", { offset: o }, skyGrad));
+const skyTint = svgEl("rect", { x: sceneP.x, y: sceneP.y, width: sceneP.w, height: 452.3 - sceneP.y,
+  fill: "url(#skyTint)", style: "mix-blend-mode: color" }, sceneP.el);
+sceneP.el.insertBefore(skyTint, sunSky);
+// The sparkle on the water follows it too: white under a high sun, warm once it is low. [high, set]
+const SPARKLE = { glint: ["#ffffff", "#fff4d6"], speckle: ["#ffffff", "#fff0c8"], ripple: ["#fffbe8", "#ffe39a"] };
+const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+// The colour u of the way from a to b, as rgb().
+function mix(a, b, u) {
+  const [p, q] = [hexRgb(a), hexRgb(b)];
+  return `rgb(${p.map((v, i) => Math.round(lerp(v, q[i], u))).join(",")})`;
+}
+// The two keys either side of how high the sun is, and how far it has come from the first to the second.
+function keysAt(keys, day) {
+  const k = keys.findIndex(key => key.at <= day);
+  if (k <= 0) {
+    const end = k === 0 ? keys[0] : keys[keys.length - 1];
+    return [end, end, 0];
+  }
+  return [keys[k - 1], keys[k], (keys[k - 1].at - day) / (keys[k - 1].at - keys[k].at)];
+}
+const sparkle = kind => mix(SPARKLE[kind][1], SPARKLE[kind][0], SUN.day);
+
+// 百, 元 and 店 each hang on their own (split_characters.py cut them from the one picture, at 626 and 1332 of its
+// width): each from a point a little above its top's middle (CHARS.hang), in the window over the view.
+const CHARS = { x: 750, y: 248, w: 320, hang: 6, names: ["characters_bai", "characters_yuan", "characters_dian"] };
+const chars = (() => {
+  const k = CHARS.w / SRC.characters[0];
+  let x = CHARS.x;
+  return CHARS.names.map(name => {
+    const w = SRC[name][0] * k;
+    const p = piece(name, x, CHARS.y, w, { parent: windowGroup });
+    p.pivot = [x + w / 2, CHARS.y - CHARS.hang];
+    x += w;
+    return p;
+  });
+})();
+// The shop's back doors, shut behind the capybara until they swing open onto the beach: two leaves filling the
+// window, hinged at its sides, in the storefront's wood (green stiles, cream panels, the dark outline), shaded dark
+// as being inside, behind him. Drawn in a leaf's own pixels, the left leaf; the right one is its mirror.
+const DOORS = {
+  x: 505, y: 236, w: 330, h: 430,
+  ink: "#581a01", green: "#7cbb6a", greenGrain: "#5c9a4e", cream: "#fde89a", creamGrain: "#a9cf7f", trim: "#e0a63a",
+  panels: [[44, 40, 286, 262], [44, 300, 286, 392]], notch: 22,
+  shade: "#1c0a02", shut: 0.42, turned: 0.3,               // the shade over them, and how much more as they turn away
+  openDeg: 88,                                             // how far they swing, short of flat against the wall
+  // They reach the wall on the sound's bump (logo_sound.py's BUMP_AT, 943 ms) and give back a little from it.
+  swing: 293, rebound: 7, reboundMs: 500,
+  // They come in once both columns stand either side of them (the right one lands about 480 ms in), shut until
+  // T.scene.
+  appear: 500, appearMs: 120,
+};
+const doorClip = document.createElementNS(NS, "clipPath");
+doorClip.id = "doorClip";
+doorClip.innerHTML = `<rect x="${DOORS.x}" y="${DOORS.y}" width="${2 * DOORS.w}" height="${DOORS.h}"/>`;
+document.querySelector("svg defs").appendChild(doorClip);
+const doorGroup = group();
+doorGroup.setAttribute("clip-path", "url(#doorClip)");
+// A panel with its corners cut in, as the columns' and the counter's are.
+function notched([x0, y0, x1, y1], c) {
+  return `M${x0 + c} ${y0}H${x1 - c}A${c} ${c} 0 0 0 ${x1} ${y0 + c}V${y1 - c}A${c} ${c} 0 0 0 ${x1 - c} ${y1}` +
+    `H${x0 + c}A${c} ${c} 0 0 0 ${x0} ${y1 - c}V${y0 + c}A${c} ${c} 0 0 0 ${x0 + c} ${y0}Z`;
+}
+// Streaks of grain running down the wood, thin at both ends; the same streaks every time.
+function grain(parent, [x0, y0, x1, y1], colour, count, seed) {
+  let s = seed;
+  const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  let d = "";
+  for (let i = 0; i < count; i++) {
+    const x = x0 + rand() * (x1 - x0), top = y0 + rand() * (y1 - y0) * 0.7;
+    const bottom = Math.min(y1, top + 30 + rand() * (y1 - y0) * 0.5), half = 1.2 + rand() * 1.8;
+    const mid = (top + bottom) / 2;
+    d += `M${x} ${top}Q${x + half} ${mid} ${x} ${bottom}Q${x - half} ${mid} ${x} ${top}Z`;
+  }
+  svgEl("path", { d, fill: colour, opacity: 0.7 }, parent);
+}
+const doors = [0, 1].map(side => {
+  const p = { el: group(doorGroup) };
+  const leaf = svgEl("g", { transform: side
+    ? `translate(${DOORS.x + 2 * DOORS.w} ${DOORS.y}) scale(-1 1)` : `translate(${DOORS.x} ${DOORS.y})` }, p.el);
+  const { w, h, notch } = DOORS;
+  svgEl("rect", { width: w, height: h, fill: DOORS.ink }, leaf);
+  svgEl("rect", { x: 9, y: 9, width: w - 18, height: h - 18, rx: 4, fill: DOORS.green }, leaf);
+  grain(leaf, [14, 14, w - 14, h - 14], DOORS.greenGrain, 34, 7 + side * 31);
+  for (const [i, box] of DOORS.panels.entries()) {
+    const [x0, y0, x1, y1] = box;
+    svgEl("path", { d: notched([x0 - 8, y0 - 8, x1 + 8, y1 + 8], notch + 8), fill: DOORS.ink }, leaf);
+    svgEl("path", { d: notched([x0 - 3, y0 - 3, x1 + 3, y1 + 3], notch + 3), fill: DOORS.trim }, leaf);
+    svgEl("path", { d: notched(box, notch), fill: DOORS.cream }, leaf);
+    grain(leaf, [x0 + 6, y0 + 6, x1 - 6, y1 - 6], DOORS.creamGrain, 14, 101 + i * 13 + side * 57);
+  }
+  // The handle, by the edge where the leaves meet.
+  svgEl("rect", { x: w - 34, y: 270, width: 14, height: 40, rx: 7, fill: DOORS.trim, stroke: DOORS.ink,
+    "stroke-width": 5 }, leaf);
+  p.shade = svgEl("rect", { width: w, height: h, fill: DOORS.shade, opacity: DOORS.shut }, leaf);
+  p.pivot = [side ? DOORS.x + 2 * DOORS.w : DOORS.x, DOORS.y + DOORS.h / 2];
+  return p;
+});
+const capyGroup = group();
+const CAPY_X = 560;
+const CAPY_W = 260;
+const CAPY_Y = 312;
+const capyScale = CAPY_W / SRC.capybara_body[0];
+// The tag arm sits behind the body, coming out from under its right side as the reference's does. It is one rigid
+// piece, already bent, turning about the shoulder: the upper arm down inside the body to an elbow at the counter, the
+// forearm's sleeve out and up from there, broad like the reference's, and the hand cut from the reference (seen from
+// the palm, the thumb up in front of the tag). Everything below is in the body's own pixels.
+const arm = { root: document.createElementNS(NS, "g") };
+arm.root.setAttribute("transform", `translate(${CAPY_X} ${CAPY_Y}) scale(${capyScale})`);
+capyGroup.appendChild(arm.root);
+const capyP = piece("capybara_body", CAPY_X, CAPY_Y, CAPY_W, { parent: capyGroup });
+// The glasses catch the light once the tag is up to show: a glint runs once round each frame, the near lens and then
+// the far one past the bridge. The rims are the middle of each frame's outline, in the body's own pixels; the times
+// are after T.arm.
+const GLARE = {
+  rims: [{ x: 301, y: 146, w: 210, h: 138, r: 45, delay: 0 }, { x: 596, y: 124, w: 104, h: 62, r: 24, delay: 90 }],
+  start: 650, sweep: 450,
+  length: 22,                                              // how much of the rim the glint covers, in hundredths
+  colour: "#fff8e6", width: 6, glow: 18,
+};
+const glareRoot = document.createElementNS(NS, "g");
+glareRoot.setAttribute("transform", `translate(${CAPY_X} ${CAPY_Y}) scale(${capyScale})`);
+capyGroup.appendChild(glareRoot);
+const glareBlur = document.createElementNS(NS, "filter");
+glareBlur.id = "glareBlur";
+glareBlur.innerHTML = '<feGaussianBlur stdDeviation="6"/>';
+document.querySelector("svg defs").appendChild(glareBlur);
+const glareRims = GLARE.rims.map(rim => {
+  const stroke = (width, extra = {}) => {
+    const el = document.createElementNS(NS, "rect");
+    for (const [k, v] of Object.entries({ x: rim.x, y: rim.y, width: rim.w, height: rim.h, rx: rim.r,
+      pathLength: 100, fill: "none", stroke: GLARE.colour, "stroke-width": width, "stroke-linecap": "round",
+      "stroke-dasharray": `${GLARE.length} ${100 - GLARE.length}`, opacity: 0, ...extra })) {
+      el.setAttribute(k, v);
+    }
+    glareRoot.appendChild(el);
+    return el;
+  };
+  return { ...rim, glow: stroke(GLARE.glow, { filter: "url(#glareBlur)" }), line: stroke(GLARE.width) };
+});
+const ARM = {
+  shoulder: [575, 730], upper: 190, forearm: 270, shoulderR: 90, elbowR: 104, wristR: 83, outline: 16,
+  // The bend, in degrees clockwise from pointing right: the upper arm down, the forearm out and up.
+  upperDeg: 67, forearmDeg: -37,
+  ink: "#3a0e02", fill: "#fc4b08", light: "#ff7a3a",
+  // The hand art: its size here, the middle of the cuff's sleeve edge (svg pixels) and the sleeve's direction there.
+  // The cuff is 355 svg pixels across, so the sleeve's end with its outline (wristR + outline) is half of that, scaled.
+  // The sleeve runs on under the cuff by sleeveUnder, so the cuff sits on it with no gap.
+  handScale: 0.56, handAttach: [106.5, 883.4], handAxis: -37, sleeveUnder: 14,
+  // The sleeve's rim over the cuff: how far past the cut it meets the sides, how far its middle curves in, and the
+  // half-width of the cuff filled in behind it (inside the cuff's outline).
+  lipOver: 3, lipBow: 9, cuffR: 79,
+  // How far the whole arm is turned, clockwise: the tag held low, and held up to show.
+  rest: 22, raised: 0,
+};
+function armPath(fill) {
+  const p = document.createElementNS(NS, "path");
+  p.setAttribute("fill", fill);
+  arm.root.appendChild(p);
+  return p;
+}
+// Both outlines go under both fills, so the elbow has no seam.
+arm.upperInk = armPath(ARM.ink);
+arm.foreInk = armPath(ARM.ink);
+arm.upperFill = armPath(ARM.fill);
+arm.foreFill = armPath(ARM.fill);
+arm.light = armPath(ARM.light);
+arm.hand = document.createElementNS(NS, "image");
+arm.hand.setAttribute("href", href("capybara_hand"));
+arm.hand.setAttribute("width", SRC.capybara_hand[0]);
+arm.hand.setAttribute("height", SRC.capybara_hand[1]);
+arm.root.appendChild(arm.hand);
+// The sleeve's end, in front of the cuff: the hand art was cut straight across at the cuff, and the sleeve's opening
+// curves round the wrist, so its rim is drawn over that cut, curving in, with the cuff filled in up to it. The cuff's
+// colours run across it as the art's do: cream, then its shaded side.
+arm.cuffShade = svgEl("linearGradient", { id: "cuffShade", gradientUnits: "userSpaceOnUse" },
+  document.querySelector("svg defs"));
+[[0, "#fbebcc"], [0.69, "#fbebcc"], [0.71, "#f0c999"], [0.9, "#f0c999"], [0.93, "#cca270"], [1, "#cca270"]]
+  .forEach(([o, c]) => svgEl("stop", { offset: o, "stop-color": c }, arm.cuffShade));
+arm.cuff = armPath("url(#cuffShade)");
+arm.lip = armPath(ARM.fill);
+arm.lipInk = armPath("none");
+arm.lipInk.setAttribute("stroke", ARM.ink);
+arm.lipInk.setAttribute("stroke-width", ARM.outline * 0.8);
+arm.lipInk.setAttribute("stroke-linecap", "round");
+
+function along(p, deg, d, side = 0) {
+  const r = deg * Math.PI / 180;
+  return [p[0] + Math.cos(r) * d - Math.sin(r) * side, p[1] + Math.sin(r) * d + Math.cos(r) * side];
+}
+// A tube from a to b, radius ra at a and rb at b, with a round end at a and a round or flat end at b.
+function tube(a, b, ra, rb, flatEnd = false) {
+  const deg = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+  const a1 = along(a, deg, 0, -ra), a2 = along(a, deg, 0, ra);
+  const b1 = along(b, deg, 0, -rb), b2 = along(b, deg, 0, rb);
+  const end = flatEnd ? `L${b2}` : `A${rb} ${rb} 0 0 1 ${b2}`;
+  return `M${a1} L${b1} ${end} L${a2} A${ra} ${ra} 0 0 1 ${a1} Z`;
+}
+// turn: how far the whole arm is turned; wrist: the hand's own trailing turn, in degrees.
+function poseArm(turn, wrist = 0) {
+  const s = ARM.shoulder;
+  const ud = ARM.upperDeg + turn, fd = ARM.forearmDeg + turn;
+  const e = along(s, ud, ARM.upper);
+  const w = along(e, fd, ARM.forearm);
+  const o = ARM.outline;
+  arm.upperInk.setAttribute("d", tube(s, e, ARM.shoulderR + o, ARM.elbowR + o));
+  const under = along(w, fd, ARM.sleeveUnder);
+  arm.foreInk.setAttribute("d", tube(e, under, ARM.elbowR + o, ARM.wristR + o, true));
+  arm.upperFill.setAttribute("d", tube(s, e, ARM.shoulderR, ARM.elbowR));
+  arm.foreFill.setAttribute("d", tube(e, under, ARM.elbowR, ARM.wristR, true));
+  // A light band along the top of the forearm, as the reference's sleeve has.
+  arm.light.setAttribute("d", tube(along(e, fd, 90, -ARM.elbowR * 0.5), along(w, fd, -40, -ARM.wristR * 0.5), 13, 10));
+  // The rim meets the sleeve's sides just over the cut and curves in towards the shoulder in the middle; the cuff is
+  // filled in behind it, in the cuff's own colours, out over the cut.
+  const r = ARM.wristR, over = ARM.lipOver, bow = ARM.lipBow;
+  const rim = side => along(w, fd, over, side);
+  const bend = along(w, fd, -2 * bow - over, 0);
+  const cuffR = ARM.cuffR;
+  arm.cuff.setAttribute("d", `M${rim(-cuffR)} Q${bend} ${rim(cuffR)} L${along(w, fd, over + 5, cuffR)} ` +
+    `L${along(w, fd, over + 5, -cuffR)} Z`);
+  const [g1, g2] = [along(w, fd, 0, -r), along(w, fd, 0, r)];
+  arm.cuffShade.setAttribute("x1", g1[0]); arm.cuffShade.setAttribute("y1", g1[1]);
+  arm.cuffShade.setAttribute("x2", g2[0]); arm.cuffShade.setAttribute("y2", g2[1]);
+  arm.lip.setAttribute("d", `M${along(w, fd, -2 * bow - 14, -r)} L${rim(-r)} Q${bend} ${rim(r)} ` +
+    `L${along(w, fd, -2 * bow - 14, r)} Z`);
+  const edge = ARM.outline * 0.4;
+  arm.lipInk.setAttribute("d", `M${rim(-r - edge)} Q${bend} ${rim(r + edge)}`);
+  const [ax, ay] = ARM.handAttach;
+  arm.hand.setAttribute("transform", `translate(${w[0]} ${w[1]}) rotate(${fd - ARM.handAxis + wrist}) ` +
+    `scale(${ARM.handScale}) translate(${-ax} ${-ay})`);
+}
+const mangoL = piece("mango", 522, 556, 78);
+const mangoR = piece("mango", 1082, 560, 72);
+const leftCol = piece("left_column", 386, 232, 136, { h: 628 });
+const rightCol = piece("right_column", 1150, 232, 136, { h: 628 });
+const beamP = piece("top_beam", 452, 198, 768, { h: 56 });
+// Under the arch, a thatch of dried palm fills the roof, as a palapa's does: courses of it laid one over another,
+// each ending in a ragged fringe of leaf tips. The lowest ends on the beam's top edge (y 200), so only its tips hang
+// down over the beam, some of them past it into the window. It is cut to the roof's outline (outline, frame
+// coordinates along the arch's top, a little inside its edge, and down to how far the tips may hang), drawn over the
+// beam, the columns and the window and under the arch and the signs, and comes in with the arch. Each course: where its fringe ends (bottom), how far its
+// tips reach past that (tips: shortest, longest); a few of the lowest's (strands, a share) reach further (reach).
+const THATCH = {
+  outline: [[392, 232], [450, 194], [540, 144], [620, 100], [700, 75], [790, 60], [836, 56], [882, 60], [972, 75],
+    [1052, 100], [1132, 144], [1222, 194], [1280, 232], [1286, 300], [386, 300]],
+  // Each course's leaves: one every pitch along it, as wide as width times the pitch, hanging from base above the
+  // course's bottom and leaning by up to lean either way.
+  x: [380, 1292], pitch: 11, width: 1.25, base: 12, lean: 4, courses: [116, 144, 172, 200],
+  tips: [8, 16], lowest: { tips: [14, 30], strands: 0.3, reach: [22, 44] },
+  ink: "#581a01", under: "#6b3e17", shade: "#9a6528", straws: ["#e0b25e", "#d4a24e", "#ebc172"], vein: "#8c5a22",
+  seed: 4127,
+};
+const thatchClip = document.createElementNS(NS, "clipPath");
+thatchClip.id = "thatchClip";
+thatchClip.innerHTML = `<polygon points="${THATCH.outline.map(p => p.join(",")).join(" ")}"/>`;
+document.querySelector("svg defs").appendChild(thatchClip);
+const thatch = { el: group() };
+thatch.el.setAttribute("clip-path", "url(#thatchClip)");
+{
+  const { x: [x0, x1], pitch, courses, ink } = THATCH;
+  let s = THATCH.seed;
+  const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const between = ([a, b]) => a + rand() * (b - a);
+  // Behind the courses, the roof's shadow, so nothing between their leaves is the night outside.
+  svgEl("rect", { x: x0, y: 0, width: x1 - x0, height: courses[courses.length - 1], fill: THATCH.under }, thatch.el);
+  // The lowest first: each course lies over the one below it.
+  [...courses].reverse().forEach((bottom, i) => {
+    const lowest = i === 0;
+    const top = bottom - 2 * pitch - 30, from = bottom - THATCH.base;
+    const fade = svgEl("linearGradient", { id: `thatchFade${i}`, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0,
+      y1: top, y2: from }, document.querySelector("svg defs"));
+    svgEl("stop", { offset: 0, "stop-color": THATCH.shade }, fade);
+    svgEl("stop", { offset: 1, "stop-color": THATCH.straws[0] }, fade);
+    svgEl("rect", { x: x0, y: top, width: x1 - x0, height: from - top + 2, fill: `url(#thatchFade${i})` }, thatch.el);
+    // The leaves, in no order along the course, so each overlaps its neighbours on one side or the other.
+    const leaves = [];
+    for (let x = x0 - rand() * pitch; x < x1 + pitch; x += pitch) {
+      leaves.push({ x: x + (rand() - 0.5) * pitch * 0.4, k: rand() });
+    }
+    leaves.sort((a, b) => a.k - b.k);
+    for (const { x } of leaves) {
+      let tip = bottom + between(lowest ? THATCH.lowest.tips : THATCH.tips);
+      if (lowest && rand() < THATCH.lowest.strands) {
+        tip += between(THATCH.lowest.reach);
+      }
+      const half = pitch * THATCH.width / 2, lean = (rand() * 2 - 1) * THATCH.lean;
+      const y0 = from + rand() * 3, belly = y0 + (tip - y0) * 0.65;
+      const side = (dir) => `Q${x + dir * half * 0.95 + lean * 0.4} ${belly} ${x + lean} ${tip}`;
+      const left = `M${x - half} ${y0}${side(-1)}`;
+      const right = `Q${x + half * 0.95 + lean * 0.4} ${belly} ${x + half} ${y0}`;
+      const straw = THATCH.straws[Math.floor(rand() * THATCH.straws.length)];
+      svgEl("path", { d: `${left}${right}Z`, fill: straw }, thatch.el);
+      svgEl("path", { d: `M${x + lean * 0.1} ${y0 + 2}Q${x + lean * 0.5} ${belly} ${x + lean} ${tip - 3}`,
+        stroke: THATCH.vein, "stroke-width": 1.2, fill: "none", opacity: 0.6 }, thatch.el);
+      svgEl("path", { d: `${left}${right}`, stroke: ink, "stroke-width": 2, "stroke-linejoin": "round", fill: "none" },
+        thatch.el);
+    }
+  });
+}
+const archP = piece("arch_frame", 382, 48, 908, { pivot: [0.5, 1] });
+thatch.pivot = archP.pivot;
+// Over the arch, the same thatch roofs it: a mat of it laid along the arch's top (ROOF.along, frame coordinates on
+// its top edge, eave to eave), thick above it (thick) and reaching a little down over it (over), its upper edge in
+// tufts and its fringe of leaves hanging straight down over the top of the wood, so the wood shows under it. The top
+// sign hangs in front. It comes in with the arch.
+const ROOF = {
+  along: [[384, 230], [418, 202], [449, 183], [480, 166], [511, 149], [542, 132], [573, 116], [604, 100], [635, 86],
+    [666, 75], [697, 66], [728, 59], [759, 54], [790, 50], [821, 48], [851, 48], [882, 50], [913, 54], [944, 59],
+    [975, 66], [1006, 75], [1037, 86], [1068, 100], [1099, 116], [1130, 132], [1161, 149], [1192, 166], [1223, 183],
+    [1254, 202], [1288, 230]],
+  thick: 22, over: 4, tuft: 4, tips: [14, 30], seed: 9203,
+};
+const roofCap = { el: group(), pivot: archP.pivot };
+{
+  const { pitch, width, ink } = THATCH;
+  let s = ROOF.seed;
+  const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  // Points every pitch along the arch's top, each with its outward normal.
+  const along = [];
+  for (let i = 0; i < ROOF.along.length - 1; i++) {
+    const [ax, ay] = ROOF.along[i], [bx, by] = ROOF.along[i + 1];
+    const len = Math.hypot(bx - ax, by - ay), n = [(by - ay) / len, -(bx - ax) / len];
+    for (let d = 0; d < len; d += pitch / 2) {
+      along.push({ x: ax + (bx - ax) * d / len, y: ay + (by - ay) * d / len, n });
+    }
+  }
+  const off = (q, k) => `${q.x + q.n[0] * k} ${q.y + q.n[1] * k}`;
+  const top = along.map(q => off(q, ROOF.thick));
+  const bottom = along.map(q => off(q, -ROOF.over)).reverse();
+  const body = svgEl("path", { d: `M${top.join("L")}L${bottom.join("L")}Z`, fill: THATCH.straws[0] }, roofCap.el);
+  // Strands run down the roof, from the tufts to the fringe.
+  let strands = "", lights = "";
+  for (const q of along) {
+    const k = ROOF.thick * (0.3 + rand() * 0.6), j = (rand() - 0.5) * 3;
+    const line = `M${q.x + j} ${q.y + j}m${q.n[0] * k} ${q.n[1] * k}l${-q.n[0] * k * 0.8} ${-q.n[1] * k * 0.8}`;
+    if (rand() < 0.6) {
+      strands += line;
+    } else {
+      lights += line;
+    }
+  }
+  svgEl("path", { d: strands, stroke: THATCH.vein, "stroke-width": 1.4, "stroke-linecap": "round", fill: "none",
+    opacity: 0.6 }, roofCap.el);
+  svgEl("path", { d: lights, stroke: THATCH.straws[2], "stroke-width": 1.4, "stroke-linecap": "round", fill: "none",
+    opacity: 0.8 }, roofCap.el);
+  // The upper edge in tufts, outlined as the storefront is.
+  let tufts = `M${off(along[0], -ROOF.over)}L${top[0]}`;
+  for (let i = 1; i < along.length; i++) {
+    const a = along[i - 1], q = along[i];
+    const mx = (a.x + q.x) / 2, my = (a.y + q.y) / 2, bump = ROOF.thick + ROOF.tuft * (0.6 + rand() * 0.8);
+    tufts += `Q${mx + q.n[0] * bump} ${my + q.n[1] * bump} ${top[i]}`;
+  }
+  tufts += `L${off(along[along.length - 1], -ROOF.over)}`;
+  // Filled under the strands, which were drawn over the body before it.
+  roofCap.el.insertBefore(svgEl("path", { d: `${tufts}L${bottom.join("L")}Z`, fill: THATCH.straws[0] }, roofCap.el),
+    body.nextSibling);
+  svgEl("path", { d: tufts, fill: "none", stroke: ink, "stroke-width": 2.5, "stroke-linejoin": "round" }, roofCap.el);
+  roofCap.occluder = body;
+  // The fringe: leaves hanging straight down from its lower edge, in no order, so each overlaps its neighbours.
+  const leaves = [];
+  for (let i = 0; i < along.length; i += 2) {
+    leaves.push({ q: along[i], k: rand() });
+  }
+  leaves.sort((a, c) => a.k - c.k);
+  for (const { q } of leaves) {
+    const half = pitch * width / 2, lean = (rand() * 2 - 1) * THATCH.lean;
+    const x = q.x - q.n[0] * ROOF.over, y0 = q.y - q.n[1] * ROOF.over - 6;
+    const tip = y0 + 6 + ROOF.tips[0] + rand() * (ROOF.tips[1] - ROOF.tips[0]), belly = y0 + (tip - y0) * 0.65;
+    const sides = `M${x - half} ${y0}Q${x - half * 0.95 + lean * 0.4} ${belly} ${x + lean} ${tip}` +
+      `Q${x + half * 0.95 + lean * 0.4} ${belly} ${x + half} ${y0}`;
+    svgEl("path", { d: `${sides}Z`, fill: THATCH.straws[Math.floor(rand() * THATCH.straws.length)] }, roofCap.el);
+    svgEl("path", { d: `M${x + lean * 0.1} ${y0 + 2}Q${x + lean * 0.5} ${belly} ${x + lean} ${tip - 3}`,
+      stroke: THATCH.vein, "stroke-width": 1.2, fill: "none", opacity: 0.6 }, roofCap.el);
+    svgEl("path", { d: sides, stroke: ink, "stroke-width": 2, "stroke-linejoin": "round", fill: "none" }, roofCap.el);
+  }
+}
+const counterP = piece("counter", 382, 622, 908, { h: 248 });
+// The DIÀN panel is a sign of its own (split_counter.py), riding on the counter where it was cut from: the counter's
+// traced crop starts at 45,83 of its picture and the panel's at 341,239.
+const counterSign = piece("counter_sign", 382 + (341 - 45) * 908 / 2080, 622 + (239 - 83) * 248 / 562,
+  SRC.counter_sign[0] * 908 / 2080, { h: SRC.counter_sign[1] * 248 / 562, parent: counterP.el });
+const leftSign = piece("left_sign", 405, 262, 104, { pivot: [0.5, 0.5] });
+const rightSign = piece("right_sign", 1163, 262, 100, { pivot: [0.5, 0.5] });
+const topSign = piece("top_sign", 598, 40, 476, { pivot: [0.5, 0.03] });
+// Fruit heaped along the counter's ledge (its top runs from y 630 to 662), in front of the counter and behind the
+// macaw, in lumps between the pillars (clear of the BǍI and YUÁN signs) and either side of the macaw's perch: each is
+// [name, left x, width, where its bottom rests, flipped, turned (degrees)], back to front, so the ones further back
+// rest higher on the ledge and the nearer ones overlap them. The lumps stay low under the shopkeeper's badge.
+const FRUIT = [
+  ["coconut", 566, 58, 644, false, -6], ["pineapple", 518, 76, 650, false, -4],
+  ["bananas", 528, 96, 661, false, 3], ["guava", 598, 62, 660, true, -8],
+  ["guava", 700, 70, 645, false, 6], ["mango", 754, 54, 646, true, -14], ["papaya", 640, 124, 661, false, -3],
+  ["passion_fruit", 748, 80, 659, true, 4],
+  ["passion_fruit", 846, 78, 648, false, -7], ["mango", 898, 52, 650, true, 10], ["guava", 820, 70, 661, false, 0],
+  ["coconut", 1092, 58, 646, true, 5], ["guava", 1100, 56, 659, true, 10], ["bananas", 1062, 88, 661, true, -2],
+];
+// A soft shadow under each, on the ledge, all under the fruit so none falls across another fruit: a little to the
+// right of it and toward the ledge's front, away from the light.
+const fruitShadows = group();
+const fruit = FRUIT.map(([name, x, w, bottom, flip, rot]) => {
+  const cx = x + w * 0.6, cy = bottom - 3;
+  const shadow = svgEl("ellipse", { cx, cy, rx: w * 0.66, ry: Math.max(8, w * 0.17), fill: "url(#fruitShadowGrad)" },
+    fruitShadows);
+  const p = piece(name, x, bottom - w * SRC[name][1] / SRC[name][0], w, { flip });
+  p.rot = rot;
+  p.shadow = { el: shadow, pivot: [cx, cy] };
+  return p;
+});
+// How the fruit comes in: each let go from a height of its own between the two above where it rests, all falling at
+// one gravity (frame units per ms squared), so the higher ones land later and bounce higher; keeping this much of its
+// speed at each bounce; let go `apart` ms after the one before it; its shadow's fade and spread as BIRD_SHADOW's. Each
+// fades in over `fadeIn` ms, however fast its clock runs: the light shows through it until it is whole, so a fruit
+// fading in slowly over the sun looks to be behind it.
+const FRUIT_DROP = { apart: 92, heights: [120, 290], gravity: 0.0045, keep: 0.55, fadeIn: 100,
+  shadow: { fade: 200, spread: 160 } };
+// All of it runs on one clock, which starts at `slow` of full speed as the counter comes in and picks up evenly to full
+// speed over `pickUp` ms: the first fruit comes seldom and falls and bounces slowly, the last quickly.
+const FRUIT_PACE = { slow: 0.35, pickUp: 1500 };
+// A scattered number from 0 to 1 for each n, the same every time.
+const hash = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+// They come in a mixed-up order. FRUIT_ORDER picks which: in this one, no two in a row fall side by side.
+const FRUIT_ORDER = 20;
+const fruitInTurn = [mangoL, mangoR, ...fruit].map((p, i) => [hash(i + FRUIT_ORDER), p])
+  .sort(([a], [b]) => a - b).map(([, p]) => p);
+// Steps of the golden ratio: spread over the whole range, with no two in a row from near the same height.
+fruitInTurn.forEach((p, i) => {
+  const [low, high] = FRUIT_DROP.heights;
+  p.dropFrom = low + (high - low) * (i * 0.618 % 1);
+});
+
+// The macaw: flying parts and the perched bird, all at one scale (the body is as long as the perched bird).
+const BIRD_H = 250;
+const birdScale = BIRD_H / SRC.macaw_perched[1];
+// The wings were drawn far larger than the folded wing on the perched bird; at this scale a spread wing is a little
+// longer than the folded one, so the bird that lands is the bird that flew.
+const WING_SCALE = 0.55;
+const flyGroup = group();
+const wingFarP = piece("macaw_wing_far", 0, 0, SRC.macaw_wing_far[0] * birdScale * WING_SCALE, { parent: flyGroup });
+const birdBodyP = piece("macaw_body", 0, 0, SRC.macaw_body[0] * birdScale, { parent: flyGroup });
+const wingNearP = piece("macaw_wing_near", 0, 0, SRC.macaw_wing_near[0] * birdScale * WING_SCALE, { parent: flyGroup });
+const perchP = piece("macaw_perched", 0, 0, SRC.macaw_perched[0] * birdScale);
+
+// Rig points, as fractions of each placed (mirrored) part: where a wing's root meets the body.
+const SHOULDER = [0.5, 0.33];           // on the body
+const WING_ROOT_NEAR = [0.07, 0.62];    // on the near wing
+const WING_ROOT_FAR = [0.05, 0.7];      // on the far wing
+const PERCH_FEET = [0.45, 0.53];        // the perched bird's talons
+const PERCH_AT = [1018, 636];            // where the talons grip the counter
+// The macaw's shadow on the ledge and over the fruit, under the bird: once it is over the counter, wide and faint
+// while it is high, gathering under its talons as it comes down (BIRD_SHADOW.fade: how far above the perch it
+// still shows; spread: how far up it doubles in size; dx: how far right of the talons, away from the light, so it
+// shows past the bird's body and tail).
+const BIRD_SHADOW = { y: PERCH_AT[1] + 12, dx: 18, rx: 60, ry: 12, fade: 320, spread: 240, counter: [382, 1290] };
+const birdShadowLayer = document.createElementNS(NS, "g");
+world.insertBefore(birdShadowLayer, flyGroup);
+const perchShadow = svgEl("ellipse", { cx: PERCH_AT[0], cy: BIRD_SHADOW.y, rx: BIRD_SHADOW.rx, ry: BIRD_SHADOW.ry,
+  fill: "url(#fruitShadowGrad)", opacity: 0 }, birdShadowLayer);
+
+// ---- easing ----
+const clamp01 = v => Math.min(1, Math.max(0, v));
+const seg = (t, a, b) => clamp01((t - a) / (b - a));
+const easeOut = u => 1 - Math.pow(1 - u, 3);
+const easeInOut = u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+const backOut = (u, s = 1.9) => 1 + (s + 1) * Math.pow(u - 1, 3) + s * Math.pow(u - 1, 2);
+// A spring settling from 0 to 1: overshoots, then rings down.
+const spring = (u, freq = 2.6, damp = 5.5) => u <= 0 ? 0 : 1 - Math.exp(-damp * u) * Math.cos(freq * 2 * Math.PI * u);
+// A ringing that starts at 1 and dies away (for wobbles and swings).
+const ring = (u, freq = 3, damp = 5) => u <= 0 ? 0 : Math.exp(-damp * u) * Math.sin(freq * 2 * Math.PI * u);
+const lerp = (a, b, u) => a + (b - a) * u;
+// How high a ball is, t ms after it is let go from a height: it leaves each bounce with `keep` of the speed it hit at,
+// so every hop is `keep` as long as the last and its square as high.
+function bounceHeight(t, height, { gravity, keep }) {
+  const fall = Math.sqrt(2 * height / gravity);
+  if (t < fall) {
+    return height * (1 - Math.pow(Math.max(0, t) / fall, 2));
+  }
+  let into = t - fall, hop = 2 * fall * keep, top = height * keep * keep;
+  while (top > 0.2) {
+    if (into < hop) {
+      return top * 4 * (into / hop) * (1 - into / hop);
+    }
+    into -= hop;
+    hop *= keep;
+    top *= keep * keep;
+  }
+  return 0;
+}
+// How far a clock has run, t ms after it started, that picks up evenly from `slow` of full speed to full over `pickUp` ms.
+function pickingUp(t, { slow, pickUp }) {
+  const u = Math.min(Math.max(0, t), pickUp);
+  return slow * u + (1 - slow) * u * u / (2 * pickUp) + Math.max(0, t - pickUp);
+}
+// A soft shadow under something at a height: wider (twice at `spread`) and fainter (gone at `fade`) the higher it is.
+function shadowFrom(height, { fade, spread }) {
+  const grow = 1 + height / spread;
+  return { grow, op: clamp01(1 - height / fade) / Math.sqrt(grow) };
+}
+
+function setT(p, { tx = 0, ty = 0, rot = 0, sx = 1, sy = 1, op = 1, pivot = p.pivot }) {
+  const [px, py] = pivot;
+  p.el.setAttribute("transform",
+    `translate(${tx + px} ${ty + py}) rotate(${rot}) scale(${sx} ${sy}) translate(${-px} ${-py})`);
+  p.el.setAttribute("opacity", op);
+}
+
+function bezier(p0, p1, p2, p3, u) {
+  const v = 1 - u;
+  return [0, 1].map(i => v * v * v * p0[i] + 3 * v * v * u * p1[i] + 3 * v * u * u * p2[i] + u * u * u * p3[i]);
+}
+
+// ---- the timeline (ms) ----
+const T = {
+  capy: 150,                                               // the capybara, and the storefront with it
+  counter: 150, cols: 300, beam: 550, arch: 650,
+  signs: 950, syllable: 400,                              // BǍI, YUÁN and DIÀN, a syllable apart, 百元店 with them
+  arm: 1450,                                               // the tag, once the storefront has landed
+  topSign: 1650,                                           // TODO A 100 falls as the tag goes up
+  scene: 650,                                              // the window, open before the tag is lifted
+  flyIn: 1250, land: 2300, end: 3000,                      // the macaw
+};
+
+// The sea moves, under the palms: three bands of it (far, middle, near the shore) sway from side to side, further
+// the nearer they are, which reads as depth; glints of the sun twinkle in a path under it, speckles of light come
+// and go over the water, crests break white and fade, and foam washes up the sand and back. It keeps on after the
+// intro ends. Frame units: the horizon is at 453, the shore about 585, the sun over 836.
+const SEA = { horizon: 453, shore: 585, sun: 836, left: 500, right: 1170, sway: 4200 };
+const defs = document.querySelector("svg defs");
+const water = document.createElementNS(NS, "g");
+sceneP.el.insertBefore(water, palmL.el);
+function svgEl(tag, attrs, parent) {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    el.setAttribute(k, v);
+  }
+  parent.appendChild(el);
+  return el;
+}
+// A band: the view drawn again, shown only between top and bottom (fading in over the feathers), swaying by amp.
+const BANDS = [
+  { top: 453.5, bottom: 488, feather: [0, 10], amp: 2.5 },
+  { top: 488, bottom: 532, feather: [10, 12], amp: 5.5 },
+  { top: 532, bottom: 590, feather: [12, 8], amp: 10 },
+];
+BANDS.forEach((b, i) => {
+  const [up, down] = b.feather;
+  const grad = svgEl("linearGradient", { id: `seaBand${i}`, gradientUnits: "userSpaceOnUse", x1: 0, x2: 0,
+    y1: b.top - up, y2: b.bottom + down }, defs);
+  const span = b.bottom + down - (b.top - up);
+  [[0, 0], [up / span, 1], [1 - down / span, 1], [1, 0]].forEach(([o, a]) =>
+    svgEl("stop", { offset: o, "stop-color": "white", "stop-opacity": a }, grad));
+  const mask = svgEl("mask", { id: `seaMask${i}`, maskUnits: "userSpaceOnUse", x: 0, y: 0, width: 1672, height: 941 }, defs);
+  svgEl("rect", { x: 0, y: b.top - up, width: 1672, height: span, fill: `url(#seaBand${i})` }, mask);
+  const g = svgEl("g", { mask: `url(#seaMask${i})` }, water);
+  b.el = svgEl("image", { href: href("window_scene"), x: sceneP.x, y: sceneP.y, width: sceneP.w, height: sceneP.h,
+    preserveAspectRatio: "none" }, g);
+});
+// The sea takes the sky's colour as the sun sets, as water does: deep blue under a high sun, gold near the horizon in
+// the golden hour, the sunset's orange there at the end; nearer the shore it keeps more of its own turquoise. It is
+// laid over the painted sea in colour alone. Each key: how high the sun is (1 high, 0 set), and at the horizon, the
+// middle and the shore, [colour, strength].
+const SEA_TINT = {
+  keys: [
+    { at: 1, stops: [["#2c6fb8", 0.6], ["#2a85c2", 0.45], ["#36a2c6", 0.2]] },
+    { at: 0.65, stops: [["#5a8fc2", 0.55], ["#3a92c2", 0.35], ["#40a8c4", 0.15]] },
+    { at: 0.35, stops: [["#e8b46e", 0.5], ["#86a9bb", 0.3], ["#4aa8bf", 0.1]] },
+    { at: 0, stops: [["#f2a45a", 0.4], ["#d9a374", 0.18], ["#4aa8bf", 0]] },
+  ],
+};
+const seaGrad = svgEl("linearGradient", { id: "seaTint", gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: 452.3,
+  y2: SEA.shore + 4 }, defs);
+const seaStops = [0, 0.45, 1].map(o => svgEl("stop", { offset: o }, seaGrad));
+svgEl("rect", { x: sceneP.x, y: 452.3, width: sceneP.w, height: SEA.shore + 4 - 452.3, fill: "url(#seaTint)",
+  style: "mix-blend-mode: color" }, water);
+// How far the water at y sways at time t: the bands' sway, eased from the horizon to the shore.
+const seaDepth = y => clamp01((y - SEA.horizon) / (SEA.shore - SEA.horizon));
+const swayAt = (y, t) => lerp(2.5, 10, seaDepth(y)) * Math.sin(2 * Math.PI * t / SEA.sway);
+// Seeded, so the sparkle falls the same way every time.
+let seed = 7;
+const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+const glints = Array.from({ length: 46 }, () => {
+  const d = Math.pow(rand(), 0.8);
+  const y = lerp(SEA.horizon + 3, SEA.shore - 4, d);
+  const x = SEA.sun + (rand() + rand() - 1) * lerp(12, 80, d);
+  const w = lerp(5, 18, d) * (0.6 + rand() * 0.6);
+  return { x, y, speed: 2 * Math.PI / (600 + rand() * 1000), phase: rand() * 6.3,
+    el: svgEl("rect", { width: w, height: lerp(1.6, 3.2, d), rx: 1.5, x: -w / 2, fill: "#fffef4" }, water) };
+});
+const speckles = Array.from({ length: 70 }, () => {
+  const d = rand();
+  return { x: lerp(SEA.left, SEA.right, rand()), y: lerp(SEA.horizon + 4, SEA.shore - 6, d),
+    speed: 2 * Math.PI / (900 + rand() * 1400), phase: rand() * 6.3,
+    el: svgEl("circle", { r: lerp(1, 2.4, d), fill: "white" }, water) };
+});
+// Crests: a white arc that rises along a wave, stretches and fades, then breaks again somewhere else.
+const CREST_CYCLE = 2600;
+const crests = Array.from({ length: 7 }, (_, i) => ({ offset: i * CREST_CYCLE / 7,
+  el: svgEl("path", { fill: "none", stroke: "#fffbe8", "stroke-linecap": "round" }, water) }));
+const foam = [0, 1].map(i => ({ phase: i * Math.PI,
+  el: svgEl("path", { fill: "none", stroke: "#fffdf2", "stroke-linecap": "round", "stroke-width": 3.4 - i * 1.2 }, water) }));
+
+function renderWater(t) {
+  const glintFill = sparkle("glint"), speckleFill = sparkle("speckle");
+  BANDS.forEach(b => b.el.setAttribute("x", sceneP.x + b.amp * Math.sin(2 * Math.PI * t / SEA.sway)));
+  for (const g of glints) {
+    const on = Math.pow(Math.max(0, Math.sin(g.speed * t + g.phase)), 3);
+    g.el.setAttribute("transform", `translate(${g.x + swayAt(g.y, t)} ${g.y})`);
+    g.on = on * 0.95;
+    g.el.setAttribute("opacity", g.on);
+    g.el.setAttribute("fill", glintFill);
+  }
+  for (const p of speckles) {
+    const on = Math.pow(Math.max(0, Math.sin(p.speed * t + p.phase)), 6);
+    p.el.setAttribute("cx", p.x + swayAt(p.y, t));
+    p.el.setAttribute("cy", p.y);
+    p.on = on;
+    p.el.setAttribute("opacity", on);
+    p.el.setAttribute("fill", speckleFill);
+  }
+  for (const c of crests) {
+    const k = Math.floor((t + c.offset) / CREST_CYCLE);
+    const u = ((t + c.offset) % CREST_CYCLE) / CREST_CYCLE;
+    const d = 0.25 + hash(k * 7 + c.offset) * 0.7;
+    const y = lerp(SEA.horizon, SEA.shore - 12, d);
+    const x = lerp(SEA.left + 30, SEA.right - 30, hash(k * 13 + c.offset + 1)) + swayAt(y, t);
+    const half = lerp(6, 26, d) * (0.4 + 0.6 * easeOut(u));
+    const lift = lerp(1, 3, d) * Math.sin(Math.PI * u);
+    c.el.setAttribute("d", `M${x - half} ${y} Q${x} ${y - lift * 2} ${x + half} ${y}`);
+    c.el.setAttribute("stroke-width", lerp(1.2, 3, d));
+    c.el.setAttribute("opacity", Math.sin(Math.PI * u) * 0.85);
+  }
+  // The foam: a wavy line along the water's edge that runs up the wet sand, thins and slides back, the second half a
+  // wash behind.
+  for (const fl of foam) {
+    const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * t / 3400 + fl.phase);
+    const y = SEA.shore + 2 + w * 10;
+    let d = "";
+    for (let x = SEA.left; x <= SEA.right; x += 10) {
+      const yy = y + 2.2 * Math.sin(x / 23 + t / 900 + fl.phase) + 1.4 * Math.sin(x / 9.5 - t / 700);
+      d += `${d ? "L" : "M"}${x} ${yy.toFixed(1)}`;
+    }
+    fl.el.setAttribute("d", d);
+    fl.el.setAttribute("opacity", 0.25 + 0.6 * Math.sin(Math.PI * w));
+  }
+}
+
+
+// The sun's path: its light laid on the water from the horizon to the shore, a soft glow broken into ripples that
+// shimmer and widen towards the viewer. Frame units, like the sea's.
+// The sun's middle where it was painted, and its radius (it is a little taller than wide in the frame); y follows it
+// as it sets.
+const SUN = { x: 836.7, restY: 468.3, y: 468.3, r: 78, day: 0 };
+{
+  const grad = svgEl("linearGradient", { id: "sunPathGlow", gradientUnits: "userSpaceOnUse", x1: 0, x2: 0,
+    y1: SEA.horizon, y2: SEA.shore }, defs);
+  [[0, 0.85], [0.45, 0.45], [1, 0.05]].forEach(([o, a]) =>
+    svgEl("stop", { offset: o, "stop-color": "#ffe9a6", "stop-opacity": a }, grad));
+  const blur = svgEl("filter", { id: "sunPathBlur", x: "-50%", y: "-20%", width: "200%", height: "140%" }, defs);
+  svgEl("feGaussianBlur", { stdDeviation: 9 }, blur);
+  const h = SEA.horizon, s = SEA.shore;
+  water.insertBefore(svgEl("path", { d: `M${SUN.x - 40} ${h + 1} L${SUN.x + 40} ${h + 1} L${SUN.x + 140} ${s} ` +
+    `L${SUN.x - 140} ${s} Z`, fill: "url(#sunPathGlow)", filter: "url(#sunPathBlur)" }, water), glints[0].el);
+}
+const ripples = Array.from({ length: 60 }, () => {
+  const d = Math.pow(rand(), 1.2);
+  const y = lerp(SEA.horizon + 2, SEA.shore - 8, d);
+  const w = lerp(8, 34, d) * (0.6 + rand() * 0.8);
+  const r = { x: SUN.x + (rand() - 0.5) * 2 * lerp(14, 90, d), y, d, w, speed: 2 * Math.PI / (700 + rand() * 900),
+    phase: rand() * 6.3, on: 0 };
+  r.el = svgEl("rect", { width: w, height: lerp(1.2, 3, d), rx: 1.5, x: -w / 2, fill: "#fff1bd" }, water);
+  water.insertBefore(r.el, glints[0].el);
+  return r;
+});
+function renderSunPath(t) {
+  const fill = sparkle("ripple");
+  for (const r of ripples) {
+    r.on = 0.3 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(r.speed * t + r.phase), 2);
+    const wobble = 3 * Math.sin(t / 1300 + r.phase) * r.d;
+    r.el.setAttribute("transform", `translate(${r.x + swayAt(r.y, t) + wobble} ${r.y})`);
+    r.el.setAttribute("opacity", r.on);
+    r.el.setAttribute("fill", fill);
+  }
+}
+
+// The light: the sun, its path and the glints are drawn again on a canvas over the logo, with everything standing in front of the view (the palms, the characters, the shopkeeper and his
+// tag, the storefront, the macaw) cut out of it in black, as each stands this frame. Halved and halved again (a mip
+// chain) and laid back up, it glows round the glints and the sun; smeared out from the sun, it makes shafts in the air
+// that the light passes between the shapes in front and they break. It covers the whole page, so the shafts run on out
+// of the window, over the storefront and past it, and fades out before the page's edges (fade, a share of the page's
+// width and of its height), so it never ends in a line; and it is laid on as a haze of its own colour, so it shows over
+// the pale wood as well as the dark window. It stays near the logo: it is laid on through the logo's own shape, every
+// shape in front of the view and the window as they stand that frame, scaled up about the storefront's middle and
+// blurred (mask: scale, and blur in the frame's units), so it ends in a soft border a little larger than the logo.
+// x, y, w and h are the page in the frame's units, set by layoutLight.
+const LIGHT = { x: 0, y: 0, w: 1672, h: 941, scale: 1, fade: [0.15, 0.2],
+  mask: { x: 836, y: 455, scale: 1.08, blur: 40 },
+  bloom: [0.6, 0.55, 0.45, 0.35],             // each smaller copy's share of the glow
+  // The shafts: each point gathers this many samples on its way to the sun, the last this many times nearer it; their
+  // strength, and the power their brightness is raised to, which lifts their faint far ends past the storefront.
+  shaftSamples: 48, shaftReach: 4.4, shafts: 0.8, lift: 0.65 };        // the shafts: 2^passes samples, each reach times further out
+const svgRoot = document.getElementById("stage");
+const lightOut = document.getElementById("light");
+function canvas(w, h) {
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w));
+  c.height = Math.max(1, Math.round(h));
+  return c;
+}
+let lightSrc, mips, shaftSrc, shaftSrcCtx, shafts, maskSharp, mask;
+// The light's canvases, sized to the page as it is laid out now; again whenever the page changes size.
+function layoutLight() {
+  const box = document.getElementById("frame").getBoundingClientRect();
+  const unit = 1672 / box.width;
+  Object.assign(LIGHT, { x: -box.left * unit, y: -box.top * unit, w: innerWidth * unit, h: innerHeight * unit });
+  // The light is drawn at full size, and laid on at half: by then it is all glow and shafts.
+  lightSrc = canvas(LIGHT.w * LIGHT.scale, LIGHT.h * LIGHT.scale);
+  lightOut.width = Math.round(lightSrc.width / 2);
+  lightOut.height = Math.round(lightSrc.height / 2);
+  mips = [1, 2, 3, 4].map(i => canvas(lightSrc.width / 2 ** i, lightSrc.height / 2 ** i));
+  // The shafts are worked out in floating point at a quarter size: a canvas holds 256 levels, and the faint ends,
+  // lifted, would show those steps as rings.
+  shaftSrc = canvas(lightSrc.width / 4, lightSrc.height / 4);
+  shaftSrcCtx = shaftSrc.getContext("2d", { willReadFrequently: true });
+  shafts = new Float32Array(shaftSrc.width * shaftSrc.height * 3);
+  maskSharp = canvas(lightOut.width, lightOut.height);
+  mask = canvas(lightOut.width, lightOut.height);
+}
+layoutLight();
+addEventListener("resize", layoutLight);
+window.layoutLight = layoutLight;
+const shaftSteps = Array.from({ length: LIGHT.shaftSamples },
+  (_, i) => Math.pow(LIGHT.shaftReach, -i / (LIGHT.shaftSamples - 1)));
+// The shapes in front, each as a black silhouette made once from its own art.
+const sceneImg = sceneP.el.querySelector("image");
+// The view itself, the sea drawn over it and the sun are the light, not in front of it.
+const occluders = [...world.querySelectorAll("image")]
+  .filter(el => el !== sceneImg && !water.contains(el) && !sunSky.contains(el))
+  .map(el => ({ el, sil: null }));
+const silhouettes = new Map();
+for (const o of occluders) {
+  const src = o.el.getAttribute("href");
+  if (!silhouettes.has(src)) {
+    const entry = { canvas: null };
+    silhouettes.set(src, entry);
+    const img = new Image();
+    img.onload = () => {
+      const w = +o.el.getAttribute("width"), h = +o.el.getAttribute("height");
+      const k = 1024 / Math.max(w, h);
+      const c = canvas(w * k, h * k);
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      ctx.globalCompositeOperation = "source-in";
+      ctx.fillRect(0, 0, c.width, c.height);
+      entry.canvas = c;
+    };
+    img.src = src;
+  }
+  o.sil = silhouettes.get(src);
+}
+const occluderPaths = [arm.upperInk, arm.foreInk, arm.lip, arm.cuff, roofCap.occluder];
+const opacityOf = el => {
+  let o = 1;
+  for (let n = el; n && n !== svgRoot; n = n.parentNode) {
+    const a = n.getAttribute("opacity");
+    if (a !== null && a !== "") {
+      o *= +a;
+    }
+  }
+  return o;
+};
+
+// Light and shapes into ctx, whose canvas covers the window at scale k; withGlints adds the water's sparkle.
+function drawLight(ctx, k, withGlints) {
+  const toCanvas = new DOMMatrix([k, 0, 0, k, -LIGHT.x * k, -LIGHT.y * k]);
+  const toFrame = svgRoot.getScreenCTM().inverse();
+  const frameOf = el => toFrame.multiply(el.getScreenCTM());
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "black";
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  const clip = document.getElementById("windowClip").firstElementChild;
+  ctx.save();
+  ctx.setTransform(toCanvas);
+  ctx.beginPath();
+  // The light itself is only what shows through the window.
+  ctx.rect(+clip.getAttribute("x"), +clip.getAttribute("y"), +clip.getAttribute("width"), +clip.getAttribute("height"));
+  ctx.clip();
+  ctx.setTransform(toCanvas.multiply(frameOf(water)));
+  ctx.globalAlpha = opacityOf(water);
+  // The sun, and the sky lit round it; the shafts take only these.
+  const sky = ctx.createRadialGradient(SUN.x, SUN.y, 0, SUN.x, SUN.y, SUN.r * 3.2);
+  const warm = (a, b) => mix(a, b, SUN.day).replace("rgb", "rgba").replace(")", ",");
+  sky.addColorStop(0, warm("#ffc878", "#fff4dc") + (withGlints ? 0.12 : 0.6) + ")");
+  sky.addColorStop(1, warm("#ffaa5a", "#ffeccc") + "0)");
+  ctx.fillStyle = sky;
+  ctx.fillRect(SUN.x - SUN.r * 3.2, SUN.y - SUN.r * 3.2, SUN.r * 6.4, SUN.r * 6.4);
+  const disc = ctx.createRadialGradient(SUN.x, SUN.y, 0, SUN.x, SUN.y, SUN.r * 1.15);
+  disc.addColorStop(0, "rgba(255,248,215,1)");
+  disc.addColorStop(0.75, warm("#ffe8a0", "#fff6dc") + "0.9)");
+  disc.addColorStop(1, warm("#ffd278", "#fff0cc") + "0)");
+  ctx.fillStyle = disc;
+  const discTop = SUN.y - SUN.r * 1.2;
+  ctx.fillRect(SUN.x - SUN.r * 1.2, discTop, SUN.r * 2.4, Math.min(SUN.y + SUN.r * 1.2, SEA.horizon + 2) - discTop);
+  if (withGlints) {
+    ctx.fillStyle = sparkle("ripple");
+    for (const r of ripples) {
+      ctx.globalAlpha = r.on * opacityOf(water);
+      const m = r.el.transform.baseVal.consolidate().matrix;
+      ctx.fillRect(m.e - r.w / 2, m.f, r.w, lerp(1.2, 3, r.d));
+    }
+    // The glints a little larger and added up, so they bloom brighter than the water round them.
+    ctx.fillStyle = sparkle("glint");
+    ctx.globalCompositeOperation = "lighter";
+    for (const g of glints) {
+      ctx.globalAlpha = g.on;
+      const m = g.el.transform.baseVal.consolidate().matrix;
+      const w = +g.el.getAttribute("width") + 4;
+      ctx.fillRect(m.e - w / 2, m.f - 1, w, +g.el.getAttribute("height") + 2);
+      ctx.fillRect(m.e - w / 2, m.f - 1, w, +g.el.getAttribute("height") + 2);
+    }
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = sparkle("speckle");
+    for (const p of speckles) {
+      ctx.globalAlpha = p.on;
+      ctx.beginPath();
+      ctx.arc(+p.el.getAttribute("cx"), p.y, +p.el.getAttribute("r") + 0.6, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+  // Whatever stands in front puts the light out where it stands.
+  drawShapes(ctx, toCanvas);
+}
+
+// Every shape standing in front of the view, in black, as it stands this frame, through toCanvas.
+function drawShapes(ctx, toCanvas) {
+  const toFrame = svgRoot.getScreenCTM().inverse();
+  const frameOf = el => toFrame.multiply(el.getScreenCTM());
+  ctx.fillStyle = "black";
+  for (const o of occluders) {
+    const op = o.sil.canvas && opacityOf(o.el);
+    if (op > 0.01) {
+      ctx.globalAlpha = op;
+      ctx.setTransform(toCanvas.multiply(frameOf(o.el)));
+      ctx.drawImage(o.sil.canvas, 0, 0, +o.el.getAttribute("width"), +o.el.getAttribute("height"));
+    }
+  }
+  for (const p of occluderPaths) {
+    ctx.globalAlpha = opacityOf(p);
+    ctx.setTransform(toCanvas.multiply(frameOf(p)));
+    ctx.fill(new Path2D(p.getAttribute("d")));
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+}
+
+// The logo's shape, scaled up and blurred, into mask: its alpha is how much of the light shows at each pixel.
+function drawMask() {
+  const k = lightOut.width / LIGHT.w, c = LIGHT.mask;
+  const toMask = new DOMMatrix([k, 0, 0, k, -LIGHT.x * k, -LIGHT.y * k])
+    .translate(c.x, c.y).scale(c.scale).translate(-c.x, -c.y);
+  const sharp = maskSharp.getContext("2d");
+  sharp.setTransform(1, 0, 0, 1, 0, 0);
+  sharp.clearRect(0, 0, maskSharp.width, maskSharp.height);
+  const clip = document.getElementById("windowClip").firstElementChild;
+  sharp.setTransform(toMask);
+  sharp.fillStyle = "black";
+  sharp.fillRect(+clip.getAttribute("x"), +clip.getAttribute("y"), +clip.getAttribute("width"),
+    +clip.getAttribute("height"));
+  drawShapes(sharp, toMask);
+  const soft = mask.getContext("2d", { willReadFrequently: true });
+  soft.globalCompositeOperation = "copy";
+  soft.filter = `blur(${c.blur * k}px)`;
+  soft.drawImage(maskSharp, 0, 0);
+  soft.filter = "none";
+  soft.globalCompositeOperation = "source-over";
+  return soft.getImageData(0, 0, mask.width, mask.height).data;
+}
+
+function renderLight() {
+  const src = lightSrc.getContext("2d");
+  drawLight(src, LIGHT.scale, true);
+  // The mip chain: each a half of the one before; halving with the canvas's own smoothing averages each 2x2.
+  let prev = lightSrc;
+  for (const m of mips) {
+    const c = m.getContext("2d");
+    c.drawImage(prev, 0, 0, m.width, m.height);
+    prev = m;
+  }
+  // The shafts: the sun alone, smeared out from it; each point is the average of the light on its way to the sun.
+  const k = LIGHT.scale / 4;
+  drawLight(shaftSrcCtx, k, false);
+  const sw = shaftSrc.width, sh = shaftSrc.height;
+  const light = shaftSrcCtx.getImageData(0, 0, sw, sh).data;
+  const sx = (SUN.x - LIGHT.x) * k, sy = (SUN.y - LIGHT.y) * k;
+  for (let y = 0; y < sh; y++) {
+    for (let x = 0; x < sw; x++) {
+      let r = 0, g = 0, bl = 0;
+      for (const c of shaftSteps) {
+        const X = Math.round(sx + (x - sx) * c), Y = Math.round(sy + (y - sy) * c);
+        if (X >= 0 && X < sw && Y >= 0 && Y < sh) {
+          const i = (Y * sw + X) * 4;
+          r += light[i];
+          g += light[i + 1];
+          bl += light[i + 2];
+        }
+      }
+      const o = (y * sw + x) * 3, n = 255 * shaftSteps.length;
+      shafts[o] = r / n;
+      shafts[o + 1] = g / n;
+      shafts[o + 2] = bl / n;
+    }
+  }
+  // The glow, in the canvas; then each pixel of it with the shafts added, as a haze of its own colour: its brightest
+  // channel is how much it covers. Over the dark window that adds up as light does; over the pale wood and page,
+  // which light can hardly brighten, it still shows, warm.
+  const out = lightOut.getContext("2d", { willReadFrequently: true });
+  out.globalCompositeOperation = "source-over";
+  out.globalAlpha = 1;
+  out.fillStyle = "black";
+  out.fillRect(0, 0, lightOut.width, lightOut.height);
+  out.globalCompositeOperation = "lighter";
+  mips.forEach((m, i) => {
+    out.globalAlpha = LIGHT.bloom[i];
+    out.drawImage(m, 0, 0, lightOut.width, lightOut.height);
+  });
+  const image = out.getImageData(0, 0, lightOut.width, lightOut.height);
+  const px = image.data;
+  let dither = 8731;
+  const ow = lightOut.width, oh = lightOut.height, toShaft = sw / ow;
+  const edge = (d, n, share) => { const u = Math.min(1, d / (n * share)); return u * u * (3 - 2 * u); };
+  const shape = drawMask();
+  for (let y = 0, i = 0; y < oh; y++) {
+    const fadeY = edge(Math.min(y, oh - 1 - y), oh, LIGHT.fade[1]);
+    // The shafts at this pixel, read between their four nearest samples.
+    const fy = Math.min(sh - 1.001, Math.max(0, (y + 0.5) * toShaft - 0.5)), y0 = Math.floor(fy), ty = fy - y0;
+    for (let x = 0; x < ow; x++, i += 4) {
+      const fx = Math.min(sw - 1.001, Math.max(0, (x + 0.5) * toShaft - 0.5)), x0 = Math.floor(fx), tx = fx - x0;
+      const a = (y0 * sw + x0) * 3, b2 = a + sw * 3;
+      const rgb = [0, 1, 2].map(c => lerp(lerp(shafts[a + c], shafts[a + 3 + c], tx),
+        lerp(shafts[b2 + c], shafts[b2 + 3 + c], tx), ty));
+      const s = Math.max(rgb[0], rgb[1], rgb[2]);
+      const gain = s > 0 ? LIGHT.shafts * Math.pow(s, LIGHT.lift) / s : 0;
+      const r = px[i] / 255 + rgb[0] * gain, g = px[i + 1] / 255 + rgb[1] * gain, bl = px[i + 2] / 255 + rgb[2] * gain;
+      const m = Math.min(1, Math.max(r, g, bl)) * fadeY * edge(Math.min(x, ow - 1 - x), ow, LIGHT.fade[0]) *
+        shape[i + 3] / 255;
+      if (m > 0) {
+        px[i] = 255 * Math.min(1, r / m);
+        px[i + 1] = 255 * Math.min(1, g / m);
+        px[i + 2] = 255 * Math.min(1, bl / m);
+      }
+      // Dithered, so the haze's faintest steps blend rather than band.
+      dither = (Math.imul(dither, 1664525) + 1013904223) >>> 0;
+      px[i + 3] = 255 * m + dither / 4294967296 - 0.5;
+    }
+  }
+  out.putImageData(image, 0, 0);
+}
+
+function render(t) {
+  // The capybara pops up from its feet with a squash and stretch, then raises the tag.
+  {
+    const u = seg(t, T.capy, T.capy + 650);
+    const grow = spring(u, 1.6, 6);
+    const squash = ring(seg(t, T.capy + 180, T.capy + 900), 2.2, 4.5) * 0.12;
+    const feet = capyP.at(0.5, 1);
+    const s = Math.max(0, grow);
+    const lean = ring(seg(t, T.arm + 150, T.arm + 1200), 1.2, 3.5) * 2.2;
+    setT({ el: capyGroup }, { sx: s * (1 + squash), sy: s * (1 - squash), rot: lean, op: u > 0 ? 1 : 0, pivot: feet });
+    // The arm is there from the start, the tag held low. Once the storefront has landed it dips a little, swings the
+    // tag up past where it stops and settles back; the hand trails the swing and catches up, and the body leans into it.
+    const dip = easeInOut(seg(t, T.arm, T.arm + 200)) * 7;
+    const lift = spring(seg(t, T.arm + 200, T.arm + 1000), 1.4, 4.5);
+    const wrist = -ring(seg(t, T.arm + 180, T.arm + 1300), 1.6, 4) * 16 + dip * 1.2 * (1 - clamp01(lift));
+    poseArm(lerp(ARM.rest + dip, ARM.raised, lift), wrist);
+    for (const rim of glareRims) {
+      const g = seg(t, T.arm + GLARE.start + rim.delay, T.arm + GLARE.start + rim.delay + GLARE.sweep);
+      const shine = Math.sin(Math.PI * g);
+      for (const [el, strength] of [[rim.glow, 0.7], [rim.line, 1]]) {
+        el.setAttribute("stroke-dashoffset", -100 * easeInOut(g));
+        el.setAttribute("opacity", shine * strength);
+      }
+    }
+  }
+
+  // Each shadow arrives with what casts it: the capybara's grows as it pops up and goes once the counter hides its
+  // feet; the storefront's spreads out as the counter and the columns land.
+  {
+    const pop = seg(t, T.capy, T.capy + 650);
+    const hide = seg(t, T.counter + 150, T.counter + 450);
+    const capyShadow = document.getElementById("capyShadow");
+    capyShadow.setAttribute("rx", 115 * Math.max(0, spring(pop, 1.6, 6)));
+    capyShadow.setAttribute("opacity", pop > 0 ? 1 - hide : 0);
+    const land = seg(t, T.counter + 200, T.cols + 650);
+    const storeShadow = document.getElementById("storeShadow");
+    storeShadow.setAttribute("rx", 470 * lerp(0.35, 1, easeOut(land)));
+    storeShadow.setAttribute("opacity", easeOut(land));
+  }
+
+  // The storefront builds around it.
+  {
+    const c = seg(t, T.counter, T.counter + 600);
+    setT(counterP, { ty: lerp(340, 0, spring(c, 1.5, 6.5)), op: c > 0 ? 1 : 0 });
+    for (const [p, delay, dir] of [[leftCol, 0, -1], [rightCol, 90, 1]]) {
+      const u = seg(t, T.cols + delay, T.cols + delay + 550);
+      setT(p, { ty: lerp(-760, 0, spring(u, 1.5, 6.5)), op: u > 0 ? 1 : 0 });
+    }
+    const b = seg(t, T.beam, T.beam + 500);
+    setT(beamP, { ty: lerp(-420, 0, spring(b, 1.5, 6.5)), op: b > 0 ? 1 : 0 });
+    const ar = seg(t, T.arch, T.arch + 550);
+    setT(archP, { sx: lerp(0.6, 1, spring(ar, 1.8, 6)), sy: lerp(0, 1, spring(ar, 1.8, 6)), op: ar > 0 ? 1 : 0 });
+    setT(thatch, { sx: lerp(0.6, 1, spring(ar, 1.8, 6)), sy: lerp(0, 1, spring(ar, 1.8, 6)), op: ar > 0 ? 1 : 0 });
+    setT(roofCap, { sx: lerp(0.6, 1, spring(ar, 1.8, 6)), sy: lerp(0, 1, spring(ar, 1.8, 6)), op: ar > 0 ? 1 : 0 });
+    // The top sign drops in and swings on its hooks until it hangs still, by the end.
+    const ts = seg(t, T.topSign, T.topSign + 380);
+    const sw = seg(t, T.topSign + 300, T.end);
+    setT(topSign, { ty: lerp(-300, 0, easeOut(ts)), rot: ts > 0 ? lerp(-22, 0, easeOut(ts)) + ring(sw, 1.6, 3.2) * 9 : 0,
+      op: ts > 0 ? 1 : 0 });
+    // The signs flip round one after another, BǍI, YUÁN, then DIÀN, as if spun on a nail: the side signs on their
+    // long axis, the counter's across its own.
+    for (const [p, i, axis] of [[leftSign, 0, "sx"], [rightSign, 1, "sx"], [counterSign, 2, "sy"]]) {
+      const u = seg(t, T.signs + i * T.syllable, T.signs + i * T.syllable + 650);
+      setT(p, { [axis]: u > 0 ? Math.cos((1 - spring(u, 1.4, 6)) * Math.PI * 0.5) : 0, op: u > 0 ? 1 : 0 });
+    }
+    // The fruit drops in along the ledge one at a time, here and there, from when the counter comes in until the end,
+    // fading in as it starts to fall, and bounces to rest.
+    const fruitClock = pickingUp(t - T.counter, FRUIT_PACE);
+    const { slow, pickUp } = FRUIT_PACE;
+    const fruitRate = lerp(slow, 1, clamp01((t - T.counter) / pickUp));
+    for (const [i, p] of fruitInTurn.entries()) {
+      const since = fruitClock - i * FRUIT_DROP.apart;
+      const height = bounceHeight(since, p.dropFrom, FRUIT_DROP);
+      const there = seg(since / fruitRate, 0, FRUIT_DROP.fadeIn);
+      setT(p, { ty: -height, rot: p.rot ?? 0, op: there, pivot: p.at(0.5, 1) });
+      if (p.shadow) {
+        const { grow, op } = shadowFrom(height, FRUIT_DROP.shadow);
+        setT(p.shadow, { sx: grow, sy: grow, op: op * there });
+      }
+    }
+  }
+
+  // The back doors come in between the columns, and swing open onto the view.
+  // The window shows only the gap between the leaves, so the light through it widens as they open.
+  {
+    const there = seg(t, DOORS.appear, DOORS.appear + DOORS.appearMs);
+    const u = seg(t, T.scene, T.scene + 650);
+    const hit = seg(t, T.scene, T.scene + DOORS.swing);
+    const back = seg(t, T.scene + DOORS.swing, T.scene + DOORS.swing + DOORS.reboundMs);
+    // Seen face on, a turning door shows little gap until it is well round, so the gap is what is timed: it
+    // widens evenly through the creak and stops on the bump. Then they give back a little from the wall.
+    const open = DOORS.openDeg * Math.PI / 180;
+    const turn = hit < 1 ? Math.acos(1 - hit * (1 - Math.cos(open)))
+      : open - DOORS.rebound * Math.abs(ring(back, 1.5, 5)) * Math.PI / 180;
+    const across = Math.cos(turn);
+    for (const door of doors) {
+      setT(door, { sx: across, op: there });
+      door.shade.setAttribute("opacity", DOORS.shut + DOORS.turned * Math.sin(turn));
+    }
+    const clip = document.getElementById("windowClip").firstElementChild;
+    clip.setAttribute("x", DOORS.x + DOORS.w * across);
+    clip.setAttribute("width", 2 * DOORS.w * (1 - across));
+    setT(sceneP, { sx: lerp(1.15, 1, easeOut(u)), sy: lerp(1.15, 1, easeOut(u)), op: u > 0 ? 1 : 0, pivot: [840, 452] });
+    // The palms come in leaning out, as if a gust had caught them, and swing back and forth until they settle; the
+    // right one a beat behind the left.
+    setT(palmL, { rot: -9 * (1 - spring(seg(t, T.scene + 100, T.end), 2.4, 3.2)) });
+    setT(palmR, { rot: 9 * (1 - spring(seg(t, T.scene + 260, T.end), 2.2, 3.2)) });
+    // The sun sets: high in the sky as the view opens, down to where it was painted by the end.
+    const sunDrop = SUN_HIGH * (1 - easeInOut(seg(t, T.scene, T.end)));
+    setT(sunP, { ty: -sunDrop });
+    SUN.y = SUN.restY - sunDrop;
+    SUN.day = sunDrop / SUN_HIGH;
+    // The sky and the sea between the keys either side of the sun's height; below the sky's last key, the painted
+    // sunset shows through.
+    const [hi, lo, between] = keysAt(SKY.keys, SUN.day);
+    skyStops.forEach((s, i) => s.setAttribute("stop-color", mix(hi.colours[i], lo.colours[i], between)));
+    skyTint.setAttribute("opacity", Math.min(1, SUN.day / SKY.keys[SKY.keys.length - 1].at));
+    const [seaHi, seaLo, seaBetween] = keysAt(SEA_TINT.keys, SUN.day);
+    seaStops.forEach((s, i) => {
+      s.setAttribute("stop-color", mix(seaHi.stops[i][0], seaLo.stops[i][0], seaBetween));
+      s.setAttribute("stop-opacity", lerp(seaHi.stops[i][1], seaLo.stops[i][1], seaBetween));
+    });
+    // 百, 元 and 店 come down from under the beam one after another, each with its sign (BǍI, YUÁN, DIÀN), and swing
+    // a little on what they hang from, each starting the other way from the last, until they hang still.
+    chars.forEach((p, i) => {
+      const start = T.signs + i * T.syllable;
+      const drop = seg(t, start, start + 300);
+      const sway = ring(seg(t, start + 200, start + 1100), 1.6, 4.5) * 6 * (i % 2 ? -1 : 1);
+      setT(p, { ty: lerp(-90, 0, easeOut(drop)), rot: sway, op: drop > 0 ? 1 : 0 });
+    });
+  }
+
+  renderBird(t);
+}
+
+function placeAt(p, x, y) {
+  p.el.firstElementChild.setAttribute("transform",
+    `translate(${x} ${y})`);
+  p.x = x; p.y = y;
+}
+
+// The macaw flies in on a curve, beating its wings, glides, flares and lands, then settles on the counter.
+function renderBird(t) {
+  const perchX = PERCH_AT[0] - PERCH_FEET[0] * perchP.w;
+  const perchY = PERCH_AT[1] - PERCH_FEET[1] * perchP.h;
+  const flying = t >= T.flyIn && t < T.land;
+  const perched = t >= T.land;
+  flyGroup.setAttribute("opacity", flying ? 1 : 0);
+  perchP.el.setAttribute("opacity", perched ? 1 : 0);
+
+  if (flying) {
+    const u = seg(t, T.flyIn, T.land);
+    // Fast at first, slowing into the landing.
+    const k = 1 - Math.pow(1 - u, 2.2);
+    const end = [perchX, perchY];
+    const [bx, by] = bezier([2000, 20], [1500, -80], [perchX + 300, perchY - 190], end, k);
+    // Flapping slows and widens as it nears; the last stretch is a flare, wings raised and spread.
+    const flare = seg(u, 0.82, 1);
+    const phase = (t - T.flyIn) / 175 * 2 * Math.PI;
+    const beat = Math.sin(phase) * lerp(1, 0.35, flare);
+    const nearRot = lerp(-beat * 34 + 6, 38, easeInOut(flare));
+    const farRot = lerp(-beat * 26 + 4, 30, easeInOut(flare));
+    // The body rises a little on each downstroke and leans back to brake.
+    const bob = -Math.cos(phase) * 7 * (1 - flare);
+    const lean = lerp(-8, 14, easeInOut(flare));
+
+    placeAt(birdBodyP, bx, by + bob);
+    const shoulder = [bx + SHOULDER[0] * birdBodyP.w, by + bob + SHOULDER[1] * birdBodyP.h];
+    placeAt(wingNearP, shoulder[0] - WING_ROOT_NEAR[0] * wingNearP.w, shoulder[1] - WING_ROOT_NEAR[1] * wingNearP.h);
+    placeAt(wingFarP, shoulder[0] - WING_ROOT_FAR[0] * wingFarP.w - 10, shoulder[1] - WING_ROOT_FAR[1] * wingFarP.h - 6);
+    setT(wingNearP, { rot: nearRot, pivot: shoulder });
+    setT(wingFarP, { rot: farRot, pivot: [shoulder[0] - 10, shoulder[1] - 6], op: 0.95 });
+    setT(birdBodyP, { pivot: shoulder });
+    const center = [bx + birdBodyP.w / 2, by + birdBodyP.h / 2];
+    setT({ el: flyGroup }, { rot: lean, pivot: center });
+    birdShadow(bx + PERCH_FEET[0] * perchP.w, perchY - by, 0);
+  }
+
+  if (perched) {
+    placeAt(perchP, perchX, perchY);
+    // The touch-down: a squash into the counter, then a little bob as it settles its feathers.
+    const s = seg(t, T.land, T.land + 700);
+    const squash = ring(s, 1.8, 5) * 0.14;
+    setT(perchP, { sx: 1 + squash * 0.6, sy: 1 - squash, pivot: PERCH_AT });
+    birdShadow(PERCH_AT[0], 0, squash);
+  }
+  if (!flying && !perched) {
+    perchShadow.setAttribute("opacity", 0);
+  }
+}
+
+// The bird's shadow under x, its height above the perch, and its squash on landing: it fades in from the counter's
+// end and with nearness, and spreads with height.
+function birdShadow(x, height, squash) {
+  const { y, dx, counter: [from, to] } = BIRD_SHADOW;
+  const over = clamp01((to - x) / 60) * clamp01((x - from) / 60);
+  const { grow, op } = shadowFrom(Math.max(0, height), BIRD_SHADOW);
+  perchShadow.setAttribute("cx", x + dx);
+  setT({ el: perchShadow }, { sx: grow * (1 + squash * 1.2), sy: grow,
+    op: over * op, pivot: [x + dx, y] });
+}
+
+let start = performance.now();
+let seekMode = false;
+function frame(now) {
+  if (!seekMode) {
+    render(Math.min(now - start, T.end));
+    renderWater(now - start);
+    renderSunPath(now - start);
+    renderLight();
+  }
+  requestAnimationFrame(frame);
+}
+render(0);
+renderWater(0);
+renderSunPath(0);
+renderLight();
+requestAnimationFrame(frame);
+document.getElementById("replay").onclick = () => { seekMode = false; start = performance.now(); };
+// For checking frames: at(ms) freezes the animation at that time.
+window.at = ms => { seekMode = true; render(Math.min(ms, T.end)); renderWater(ms); renderSunPath(ms); renderLight(); return ms; };
+// For the intro package's bake.js: the page at the video's width, without its Replay button, held at each frame.
+window.bake = {
+  prepare(width) {
+    document.getElementById("replay").style.display = "none";
+    document.getElementById("frame").style.cssText += `width:${width}px;`;
+    layoutLight();
+    return T.end;
+  },
+  at: window.at,
+};
+</script>
+</body>
+</html>
