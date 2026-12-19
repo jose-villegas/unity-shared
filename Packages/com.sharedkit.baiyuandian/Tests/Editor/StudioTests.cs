@@ -114,6 +114,13 @@ namespace Shared.Baiyuandian.Tests
                 Assert.IsNull(intro.GetComponent<VideoPlayer>().clip);
                 Assert.AreEqual(16f / 9f, intro.GetComponentInChildren<AspectRatioFitter>().aspectRatio);
                 Assert.AreSame(intro.Sound, intro.GetComponent<VideoPlayer>().GetTargetAudioSource(0));
+                var picture = intro.GetComponentInChildren<RawImage>().rectTransform;
+                var backdrop = intro.GetComponentInChildren<Image>().rectTransform;
+                BaiyuandianIntro.Fit(picture, new UnityEngine.Vector2(1920, 1080));
+                Assert.AreEqual(UnityEngine.Vector3.one * 0.5f, picture.localScale);
+                Assert.AreEqual(UnityEngine.Vector3.one, backdrop.localScale);
+                BaiyuandianIntro.Fit(picture, new UnityEngine.Vector2(1080, 1920));
+                Assert.AreEqual(UnityEngine.Vector3.one, picture.localScale);
             }
             finally
             {

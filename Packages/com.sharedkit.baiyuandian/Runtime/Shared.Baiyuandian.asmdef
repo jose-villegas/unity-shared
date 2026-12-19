@@ -1,4 +1,4 @@
 {
     "name": "Shared.Baiyuandian",
-    "references": ["Shared.IntroVideo"]
+    "references": ["Shared.IntroVideo", "UnityEngine.UI"]
 }
