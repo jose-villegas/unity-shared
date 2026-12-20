@@ -1,0 +1,11 @@
+{
+  "name": "com.sharedkit.sound",
+  "version": "0.1.0",
+  "displayName": "Sound",
+  "description": "One-shots with voice limits and priorities, loops that fade and carry on across scenes, a saved volume per group of sounds, and a tap for every UI Toolkit button. Plain C#; no UniRx or DI container.",
+  "unity": "6000.6",
+  "license": "MIT",
+  "dependencies": {
+    "com.unity.modules.audio": "1.0.0"
+  }
+}

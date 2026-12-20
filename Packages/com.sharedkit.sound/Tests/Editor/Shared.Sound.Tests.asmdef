@@ -1,0 +1,32 @@
+{
+    "name": "Shared.Sound.Tests",
+    "rootNamespace": "Shared.Sound.Tests",
+    "references": [
+        "Shared.Sound",
+        "Shared.Sound.UIToolkit",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS",
+        "SHARED_SOUND_UITOOLKIT"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.modules.uielements",
+            "expression": "1.0.0",
+            "define": "SHARED_SOUND_UITOOLKIT"
+        }
+    ],
+    "noEngineReferences": false
+}

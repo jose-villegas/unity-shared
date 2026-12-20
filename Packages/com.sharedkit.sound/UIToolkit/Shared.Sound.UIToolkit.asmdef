@@ -1,0 +1,22 @@
+{
+    "name": "Shared.Sound.UIToolkit",
+    "rootNamespace": "Shared.Sound",
+    "references": [],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "SHARED_SOUND_UITOOLKIT"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.modules.uielements",
+            "expression": "1.0.0",
+            "define": "SHARED_SOUND_UITOOLKIT"
+        }
+    ],
+    "noEngineReferences": false
+}
