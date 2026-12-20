@@ -42,6 +42,7 @@ const SRC = {
   macaw_perched: [771, 1403], macaw_wing_far: [1673, 824], macaw_wing_near: [1431, 957], mango: [752, 910],
   right_column: [495, 1985], right_sign: [516, 1951], top_beam: [2034, 261], top_sign: [1694, 691],
   window_scene: [1483, 864], palm_left: [494, 819], palm_right: [491, 815], sun: [304, 304],
+  shirt_badge: [168, 126],
   pineapple: [591, 1005], bananas: [1089, 838], papaya: [1465, 716], coconut: [782, 920], passion_fruit: [1101, 906],
   guava: [1030, 879],
 };
@@ -229,6 +230,11 @@ const arm = { root: document.createElementNS(NS, "g") };
 arm.root.setAttribute("transform", `translate(${CAPY_X} ${CAPY_Y}) scale(${capyScale})`);
 capyGroup.appendChild(arm.root);
 const capyP = piece("capybara_body", CAPY_X, CAPY_Y, CAPY_W, { parent: capyGroup });
+// The badge on its shirt is a piece of its own, cut from the body's picture at 249,717: it hangs from its clip and
+// swings as the arm goes up, dying away before the smiley on it winks. The times are after T.arm.
+const BADGE = { x: 249, y: 717, clip: [87 / 168, 11 / 126], start: 150, swing: 950, deg: 14 };
+const badgeP = piece("shirt_badge", CAPY_X + BADGE.x * capyScale, CAPY_Y + BADGE.y * capyScale,
+  SRC.shirt_badge[0] * capyScale, { parent: capyGroup, pivot: BADGE.clip });
 // The glasses catch the light once the tag is up to show: a glint runs once round each frame, the near lens and then
 // the far one past the bridge. The rims are the middle of each frame's outline, in the body's own pixels; the times
 // are after T.arm.
@@ -258,6 +264,35 @@ const glareRims = GLARE.rims.map(rim => {
   };
   return { ...rim, glow: stroke(GLARE.glow, { filter: "url(#glareBlur)" }), line: stroke(GLARE.width) };
 });
+// The badge wears a smiley, which winks once the tag's 100 has its underlines: one eye shuts to an arc, the
+// smile lifts on that side and the face grows a little, and it is back as it was before the end. In the body's own
+// pixels, about the middle of the badge's card; the times are after T.arm.
+const SMILEY = {
+  x: 336, y: 785, ink: "#3a0e02", eye: { dx: 20, dy: -11, rx: 6.5, ry: 9 }, mouth: { dx: 33, dy: 3, drop: 32, width: 8 },
+  start: 1100, shut: 60, hold: 190, open: 80, lift: 2, grow: 0.12,
+};
+const smiley = (() => {
+  const { x, y, ink, eye, mouth } = SMILEY;
+  const face = svgEl("g", {}, svgEl("g", { transform: `${glareRoot.getAttribute("transform")} translate(${x} ${y})` },
+    badgeP.el));
+  const eyeAt = dx => svgEl("ellipse", { cx: dx, cy: eye.dy, rx: eye.rx, ry: eye.ry, fill: ink }, face);
+  const line = { fill: "none", stroke: ink, "stroke-linecap": "round" };
+  eyeAt(-eye.dx);
+  return { face, eye: eyeAt(eye.dx),
+    wink: svgEl("path", { ...line, "stroke-width": 6, opacity: 0,
+      d: `M${eye.dx - 8} ${eye.dy}Q${eye.dx} ${eye.dy - 12} ${eye.dx + 8} ${eye.dy}` }, face),
+    mouth: svgEl("path", { ...line, "stroke-width": mouth.width }, face) };
+})();
+// wink: how far into it the face is, 0 to 1.
+function poseSmiley(wink) {
+  const { eye, mouth, lift, grow } = SMILEY;
+  smiley.face.setAttribute("transform", `scale(${1 + grow * wink})`);
+  smiley.eye.setAttribute("ry", eye.ry * (1 - wink));
+  smiley.eye.setAttribute("opacity", wink < 0.7 ? 1 : 0);
+  smiley.wink.setAttribute("opacity", wink < 0.7 ? 0 : 1);
+  smiley.mouth.setAttribute("d",
+    `M${-mouth.dx} ${mouth.dy}Q0 ${mouth.dy + mouth.drop} ${mouth.dx} ${mouth.dy - lift * wink}`);
+}
 const ARM = {
   shoulder: [575, 730], upper: 190, forearm: 270, shoulderR: 90, elbowR: 104, wristR: 83, outline: 16,
   // The bend, in degrees clockwise from pointing right: the upper arm down, the forearm out and up.
@@ -1125,6 +1160,10 @@ function render(t) {
       const from = T.arm + line.start;
       line.el.setAttribute("d", underlinePath(line, easeOut(seg(t, from, from + line.sweep))));
     }
+    const swing = seg(t, T.arm + BADGE.start, T.arm + BADGE.start + BADGE.swing);
+    setT(badgeP, { rot: ring(swing, 2, 3.5) * BADGE.deg });
+    const winkAt = T.arm + SMILEY.start, openAt = winkAt + SMILEY.shut + SMILEY.hold;
+    poseSmiley(easeInOut(seg(t, winkAt, winkAt + SMILEY.shut)) - easeInOut(seg(t, openAt, openAt + SMILEY.open)));
     for (const rim of glareRims) {
       const g = seg(t, T.arm + GLARE.start + rim.delay, T.arm + GLARE.start + rim.delay + GLARE.sweep);
       const shine = Math.sin(Math.PI * g);
