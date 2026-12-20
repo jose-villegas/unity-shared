@@ -16,6 +16,9 @@ namespace Shared.Sound
         private Ramp volume;
         private Ramp pitch;
         private double startAt;
+        private float level;
+        private float writtenVolume;
+        private float writtenPitch;
         private float untilStart;
         private float elapsed;
         private float silent;
@@ -70,7 +73,7 @@ namespace Shared.Sound
         }
 
         /// <summary>Readies the source, undoing what a game may have changed on it in an earlier play.</summary>
-        internal void Prepare(float pan, double at, float level)
+        internal void Prepare(float pan, double at, float groupLevel)
         {
             Source.clip = Clip;
             Source.loop = Loop;
@@ -79,12 +82,15 @@ namespace Shared.Sound
             Source.mute = false;
             Source.outputAudioMixerGroup = null;
             startAt = at;
-            Apply(level);
+            level = groupLevel;
+            writtenVolume = writtenPitch = float.NaN;
+            Apply();
         }
 
         internal void Start()
         {
             Waiting = false;
+            Apply();
             untilStart = (float)(startAt - AudioSettings.dspTime);
             scheduled = untilStart > 0f;
             if (scheduled)
@@ -98,7 +104,7 @@ namespace Shared.Sound
         }
 
         /// <returns>False when the play is over.</returns>
-        internal bool Tick(float seconds, float level)
+        internal bool Tick(float seconds)
         {
             if (scheduled)
             {
@@ -107,6 +113,7 @@ namespace Shared.Sound
                 scheduled = AudioSettings.dspTime < startAt && untilStart > -SilenceAllowed;
                 if (scheduled)
                 {
+                    Apply();
                     return true;
                 }
             }
@@ -125,7 +132,7 @@ namespace Shared.Sound
             fade.Tick(seconds);
             volume.Tick(seconds);
             pitch.Tick(seconds);
-            Apply(level);
+            Apply();
             return !Stopping || fade.Left > 0f;
         }
 
@@ -147,28 +154,44 @@ namespace Shared.Sound
             return true;
         }
 
-        /// <summary>A loop asked for again while it fades out: it comes back up from where it is.</summary>
-        internal void Revive(long play, float playVolume, float playPitch, float fadeIn)
+        /// <summary>A loop asked for again while it fades out: it comes back up from where it is, as a new play.</summary>
+        internal void Revive(long play, float playVolume, float playPitch)
         {
             Play = play;
             Stopping = false;
-            fade.To(1f, fadeIn);
-            volume.To(playVolume, fadeIn);
-            pitch.To(AtLeastLowest(playPitch), fadeIn);
+            elapsed = 0f;
+            fade.To(1f, Sound.FadeIn);
+            volume.To(playVolume, Sound.FadeIn);
+            pitch.To(AtLeastLowest(playPitch), Sound.FadeIn);
+            Apply();
+        }
+
+        // These are written at once, as a scheduled sound may start before the next frame.
+        internal void SetLevel(float value)
+        {
+            level = value;
+            Apply();
         }
 
         internal void SetVolume(float value, float seconds)
         {
             volume.To(value, seconds);
+            Apply();
         }
 
         internal void SetPitch(float value, float seconds)
         {
             pitch.To(AtLeastLowest(value), seconds);
+            Apply();
         }
 
         internal void Release()
         {
+            if (Free)
+            {
+                return;
+            }
+
             if (Source != null)
             {
                 Source.Stop();
@@ -185,10 +208,18 @@ namespace Shared.Sound
             return Mathf.Max(LowestPitch, value);
         }
 
-        private void Apply(float level)
+        private void Apply()
         {
-            Source.volume = Sound.Volume * volume.Value * fade.Value * level;
-            Source.pitch = pitch.Value;
+            var newVolume = Sound.Volume * volume.Value * fade.Value * level;
+            if (newVolume != writtenVolume)
+            {
+                Source.volume = writtenVolume = newVolume;
+            }
+
+            if (pitch.Value != writtenPitch)
+            {
+                Source.pitch = writtenPitch = pitch.Value;
+            }
         }
 
         private bool Sounding(float seconds)

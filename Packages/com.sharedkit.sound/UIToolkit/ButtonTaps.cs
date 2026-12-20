@@ -11,7 +11,8 @@ namespace Shared.Sound
     /// </summary>
     public sealed class ButtonTaps : IDisposable
     {
-        private readonly HashSet<Button> buttons = new();
+        // Each button's manipulator as it was listened to: a game may replace it.
+        private readonly Dictionary<Button, Clickable> buttons = new();
         private readonly VisualElement root;
         private readonly Action tap;
 
@@ -30,9 +31,9 @@ namespace Shared.Sound
         {
             root.UnregisterCallback<PointerDownEvent>(Listen, TrickleDown.TrickleDown);
             root.UnregisterCallback<NavigationSubmitEvent>(Listen, TrickleDown.TrickleDown);
-            foreach (var button in buttons)
+            foreach (var pair in buttons)
             {
-                Forget(button);
+                Forget(pair.Key, pair.Value);
             }
 
             buttons.Clear();
@@ -42,9 +43,28 @@ namespace Shared.Sound
         {
             var element = evt.target as VisualElement;
             var button = element as Button ?? element?.GetFirstAncestorOfType<Button>();
-            if (button != null && buttons.Add(button))
+            if (button == null)
             {
-                button.clicked += tap;
+                return;
+            }
+
+            var clickable = button.clickable;
+            if (buttons.TryGetValue(button, out var known))
+            {
+                if (known == clickable)
+                {
+                    return;
+                }
+
+                Forget(button, known);
+                buttons.Remove(button);
+            }
+
+            // Through the manipulator: the button's own event would make one where there is none.
+            if (clickable != null)
+            {
+                buttons.Add(button, clickable);
+                clickable.clicked += tap;
                 button.RegisterCallback<DetachFromPanelEvent>(Leave);
             }
         }
@@ -52,13 +72,15 @@ namespace Shared.Sound
         private void Leave(DetachFromPanelEvent evt)
         {
             var button = (Button)evt.currentTarget;
-            Forget(button);
-            buttons.Remove(button);
+            if (buttons.Remove(button, out var clickable))
+            {
+                Forget(button, clickable);
+            }
         }
 
-        private void Forget(Button button)
+        private void Forget(Button button, Clickable clickable)
         {
-            button.clicked -= tap;
+            clickable.clicked -= tap;
             button.UnregisterCallback<DetachFromPanelEvent>(Leave);
         }
     }

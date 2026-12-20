@@ -89,7 +89,7 @@ namespace Shared.Sound.Tests
                     Assert.IsFalse(player.Play(sound).IsValid, "too soon at scale " + scale);
                 }
 
-                while (Time.unscaledTimeAsDouble < until)
+                for (var soon = Soon(); Still(Time.unscaledTimeAsDouble < until, soon);)
                 {
                     yield return null;
                 }
@@ -171,7 +171,7 @@ namespace Shared.Sound.Tests
             }
 
             Assert.AreEqual(Voices, Sounding());
-            for (var end = Time.realtimeSinceStartup + 5f; Sounding() > 0 && Time.realtimeSinceStartup < end;)
+            for (var soon = Soon(); Still(Sounding() > 0, soon);)
             {
                 yield return null;
             }
@@ -240,7 +240,7 @@ namespace Shared.Sound.Tests
             var left = player.Play(Loop(clip, 1f));
             player.Tick(1f);
             var source = SourceOf(left);
-            for (var end = Time.realtimeSinceStartup + 5f; source.timeSamples == 0 && Time.realtimeSinceStartup < end;)
+            for (var soon = Soon(); Still(source.timeSamples == 0, soon);)
             {
                 yield return null;
             }
@@ -269,7 +269,7 @@ namespace Shared.Sound.Tests
             var clip = Clip(30f);
             var handle = player.Play(Loop(clip));
             var source = SourceOf(handle);
-            while (source.timeSamples == 0)
+            for (var soon = Soon(); Still(source.timeSamples == 0, soon);)
             {
                 yield return null;
             }
@@ -278,7 +278,7 @@ namespace Shared.Sound.Tests
             {
                 var position = source.timeSamples;
                 var load = EditorSceneManager.LoadSceneAsyncInPlayMode(Scene, new LoadSceneParameters(mode));
-                while (!load.isDone)
+                for (var soon = Soon(); Still(!load.isDone, soon);)
                 {
                     yield return null;
                 }
@@ -291,7 +291,7 @@ namespace Shared.Sound.Tests
                 if (mode == LoadSceneMode.Additive)
                 {
                     var unload = SceneManager.UnloadSceneAsync(SceneManager.GetSceneAt(SceneManager.sceneCount - 1));
-                    while (!unload.isDone)
+                    for (var soon = Soon(); Still(!unload.isDone, soon);)
                     {
                         yield return null;
                     }
@@ -308,7 +308,7 @@ namespace Shared.Sound.Tests
             var handle = player.Play(Loop(Clip(), 0.2f));
             var source = SourceOf(handle);
             Assert.AreEqual(0f, source.volume);
-            for (var end = Time.realtimeSinceStartup + 5f; source.volume < 1f && Time.realtimeSinceStartup < end;)
+            for (var soon = Soon(); Still(source.volume < 1f, soon);)
             {
                 yield return null;
             }
@@ -316,7 +316,7 @@ namespace Shared.Sound.Tests
             Assert.AreEqual(1f, source.volume);
             player.Stop(handle);
             Assert.IsTrue(player.IsPlaying(handle), "fading out");
-            for (var end = Time.realtimeSinceStartup + 5f; player.IsPlaying(handle) && Time.realtimeSinceStartup < end;)
+            for (var soon = Soon(); Still(player.IsPlaying(handle), soon);)
             {
                 yield return null;
             }
@@ -374,27 +374,31 @@ namespace Shared.Sound.Tests
         [UnityTest]
         public IEnumerator AScheduledSound_WaitsForItsTime_AndCanBeStoppedBefore()
         {
-            var sound = new Sound { Clip = Clip(0.1f) };
+            var sound = new Sound { Clip = Clip(1f) };
             var start = AudioSettings.dspTime + 0.6;
             var handle = player.Play(sound, startAt: start);
             var cancelled = player.Play(sound, startAt: start);
             player.Stop(cancelled, 1f);
             Assert.IsFalse(player.IsPlaying(cancelled));
 
-            while (AudioSettings.dspTime < start - 0.05)
+            var source = SourceOf(handle);
+            for (var soon = Soon(); Still(AudioSettings.dspTime < start - 0.05, soon);)
             {
                 Assert.IsTrue(player.IsPlaying(handle), "waiting");
-                Assert.AreEqual(0, SourceOf(handle).timeSamples);
+                Assert.AreEqual(0, source.timeSamples);
                 yield return null;
             }
 
-            for (var end = Time.realtimeSinceStartup + 5f; player.IsPlaying(handle) && Time.realtimeSinceStartup < end;)
+            var furthest = 0;
+            for (var soon = Soon(); Still(player.IsPlaying(handle), soon);)
             {
+                var position = source.timeSamples;
+                Assert.LessOrEqual(position, (AudioSettings.dspTime - start + 0.1) * Rate, "not ahead of its start");
+                furthest = Mathf.Max(furthest, position);
                 yield return null;
             }
 
-            Assert.IsFalse(player.IsPlaying(handle));
-            Assert.GreaterOrEqual(AudioSettings.dspTime, start + 0.1, "it played");
+            Assert.Greater(furthest, Rate / 2, "it was heard advancing");
         }
 
         [Test]
@@ -508,15 +512,18 @@ namespace Shared.Sound.Tests
         [UnityTest]
         public IEnumerator WithNoListener_SoundsStillEnd()
         {
-            UnityEngine.Object.DestroyImmediate(UnityEngine.Object.FindAnyObjectByType<AudioListener>());
-            var handle = player.Play(new Sound { Clip = Clip(0.05f) });
-            Assert.IsTrue(handle.IsValid);
-            for (var end = Time.realtimeSinceStartup + 5f; player.IsPlaying(handle) && Time.realtimeSinceStartup < end;)
+            foreach (var listener in UnityEngine.Object.FindObjectsByType<AudioListener>())
             {
-                yield return null;
+                UnityEngine.Object.DestroyImmediate(listener);
             }
 
-            Assert.IsFalse(player.IsPlaying(handle));
+            var handle = player.Play(new Sound { Clip = Clip(0.05f) });
+            Assert.IsTrue(handle.IsValid);
+            for (var soon = Soon(); Still(player.IsPlaying(handle), soon);)
+            {
+                Assert.IsEmpty(UnityEngine.Object.FindObjectsByType<AudioListener>());
+                yield return null;
+            }
         }
 
         [UnityTest]
@@ -533,7 +540,7 @@ namespace Shared.Sound.Tests
             Assert.IsTrue(player.IsPlaying(loop));
             Assert.IsTrue(player.IsPlaying(shot));
             AudioListener.pause = false;
-            for (var end = Time.realtimeSinceStartup + 5f; player.IsPlaying(shot) && Time.realtimeSinceStartup < end;)
+            for (var soon = Soon(); Still(player.IsPlaying(shot), soon);)
             {
                 yield return null;
             }
@@ -547,7 +554,7 @@ namespace Shared.Sound.Tests
         {
             var handle = player.Play(Loop(Clip()));
             var source = SourceOf(handle);
-            for (var end = Time.realtimeSinceStartup + 5f; source.timeSamples < Rate / 4 && Time.realtimeSinceStartup < end;)
+            for (var soon = Soon(); Still(source.timeSamples < Rate / 4, soon);)
             {
                 yield return null;
             }
@@ -732,30 +739,356 @@ namespace Shared.Sound.Tests
         }
 
         [Test]
+        public void HandlesOfOnePlayer_DoNothingToAnother()
+        {
+            using var other = new SoundPlayer(Voices, null, "Effects");
+            var mine = player.Play(new Sound { Clip = Clip() });
+            var theirs = other.Play(new Sound { Clip = Clip() });
+
+            other.Stop(mine);
+            other.SetVolume(mine, 0f);
+            other.Tick(0.01f);
+
+            Assert.AreNotEqual(mine, theirs);
+            Assert.IsFalse(other.IsPlaying(mine));
+            Assert.IsTrue(other.TryGetSource(theirs, out var source));
+            Assert.AreEqual(1f, source.volume);
+        }
+
+        [Test]
+        public void HandlesOfADisposedPlayer_DoNothingToTheNext()
+        {
+            var old = player.Play(Loop(Clip()));
+            player.Dispose();
+            player = new SoundPlayer(Voices, store, "Effects", "Ambience");
+            var now = player.Play(Loop(Clip()));
+
+            player.Stop(old);
+
+            Assert.IsFalse(player.IsPlaying(old));
+            Assert.IsTrue(player.IsPlaying(now));
+        }
+
+        [Test]
+        public void AScheduledSound_StartsAtTheVolumeAndPitchOfThatMoment()
+        {
+            var sound = new Sound { Clip = Clip(), FadeIn = 0f, MaxSeconds = 1f };
+            var muted = player.Play(sound, startAt: AudioSettings.dspTime + 1000);
+            var changed = player.Play(Loop(Clip()), startAt: AudioSettings.dspTime + 1000);
+            player.SetVolume(changed, 0.5f);
+            player.SetPitch(changed, 2f);
+            Assert.AreEqual(0.5f, SourceOf(changed).volume, 0.0001f);
+            Assert.AreEqual(2f, SourceOf(changed).pitch, 0.0001f);
+
+            player.SetVolume("Effects", 0f);
+
+            Assert.AreEqual(0f, SourceOf(muted).volume, "at once: it may start before the next frame");
+            player.SetVolume("Effects", 1f);
+            player.Tick(5f);
+            Assert.AreEqual(1f, SourceOf(muted).volume, "neither fades nor its own length run before it starts");
+            Assert.IsTrue(player.IsPlaying(muted));
+        }
+
+        [Test]
+        public void ALoopThatWaitedForItsClip_StartsAtTheVolumeAndPitchOfThatMoment()
+        {
+            var state = AudioDataLoadState.Loading;
+            player.LoadState = _ => state;
+            var loop = Loop(Clip());
+            loop.Group = "Ambience";
+            var handle = player.Play(loop);
+            player.SetVolume("Ambience", 0.5f);
+            player.SetVolume(handle, 0.5f);
+            player.SetPitch(handle, 2f);
+
+            state = AudioDataLoadState.Loaded;
+            player.Tick(0.1f);
+
+            Assert.IsTrue(SourceOf(handle).isPlaying);
+            Assert.AreEqual(0.25f, SourceOf(handle).volume, 0.0001f);
+            Assert.AreEqual(2f, SourceOf(handle).pitch, 0.0001f);
+        }
+
+        [UnityTest]
+        public IEnumerator ASoundNoLongerSpaced_IsNotKept()
+        {
+            PlayAndStop("spaced", 0.05f);
+            for (var soon = Soon(); Still(IsKept("spaced"), soon);)
+            {
+                yield return Resources.UnloadUnusedAssets();
+                yield return null;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator AFailedClip_IsNotKept()
+        {
+            player.LoadState = _ => AudioDataLoadState.Failed;
+            PlayAndStop("failed", 0f);
+            Assert.AreEqual(1, warnings.Count);
+            for (var soon = Soon(); Still(IsKept("failed"), soon);)
+            {
+                yield return Resources.UnloadUnusedAssets();
+                yield return null;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ADisposedPlayer_KeepsNoSounds()
+        {
+            PlayAndStop("disposed", 1000f);
+            player.Dispose();
+            for (var soon = Soon(); Still(IsKept("disposed"), soon);)
+            {
+                yield return Resources.UnloadUnusedAssets();
+                yield return null;
+            }
+        }
+
+        [Test]
+        public void Spacing_OutlivesADestroyedHost()
+        {
+            var sound = new Sound { Clip = Clip(), Spacing = 1000f };
+            var handle = player.Play(sound);
+            UnityEngine.Object.DestroyImmediate(SourceOf(handle).gameObject);
+
+            Assert.IsTrue(player.Play(new Sound { Clip = Clip() }).IsValid, "a new host");
+            Assert.IsFalse(player.Play(sound).IsValid, "still too soon");
+        }
+
+        [Test]
+        public void ALoopRevivedAfterMaxSeconds_GetsThemAgain()
+        {
+            var loop = Loop(Clip(), 1f);
+            loop.MaxSeconds = 2f;
+            var first = player.Play(loop);
+            player.Tick(1.9f);
+            player.Tick(0.1f);
+            player.Tick(0.4f);
+            Assert.AreEqual(0.5f, SourceOf(first).volume, 0.0001f, "fading out by itself");
+
+            var revived = player.Play(loop);
+            player.Tick(1f);
+            player.Tick(0.5f);
+
+            Assert.AreEqual(1f, SourceOf(revived).volume, 0.0001f, "back up, and not fading yet");
+            player.Tick(0.6f);
+            player.Tick(1f);
+            Assert.IsFalse(player.IsPlaying(revived), "then it ends as before");
+        }
+
+        [Test]
+        public void ALoopAskedForAgain_StaysAsTheSoundThatStartedItHasIt()
+        {
+            var clip = Clip();
+            var owner = Loop(clip, 1f);
+            owner.Volume = 0.8f;
+            owner.Group = "Ambience";
+            var asking = new Sound { Clip = clip, Loop = true, Volume = 0.1f, FadeIn = 0f, FadeOut = 0f, PitchVariation = 0.5f };
+            player.SetVolume("Ambience", 0.5f);
+            var handle = player.Play(owner, pan: -0.5f);
+            player.Tick(1f);
+
+            Assert.AreEqual(handle, player.Play(asking, 0.5f, 2f, 1f));
+            player.Tick(1f);
+            var source = SourceOf(handle);
+            Assert.AreEqual(0.4f, source.volume, 0.0001f, "joined: nothing changes");
+            Assert.AreEqual(1f, source.pitch);
+
+            player.Stop(handle);
+            player.Tick(0.5f);
+            var revived = player.Play(asking, 0.5f, 2f, 1f);
+            player.Tick(0.5f);
+            Assert.That(source.volume, Is.InRange(0.15f, 0.39f), "it fades in as its owner does");
+            player.Tick(0.6f);
+            Assert.AreEqual(0.2f, source.volume, 0.0001f, "the owner's volume and group, at the new play's volume");
+            Assert.AreEqual(2f, source.pitch, 0.0001f, "the new play's pitch, varied as the owner's is");
+            Assert.AreEqual(-0.5f, source.panStereo, 0.0001f);
+
+            player.StopAll("Effects");
+            Assert.IsTrue(player.IsPlaying(revived), "it is not in the group of the one that asked");
+            player.Stop(revived);
+            Assert.IsTrue(player.IsPlaying(revived), "it fades out as its owner does");
+            player.StopAll("Ambience");
+            Assert.IsFalse(player.IsPlaying(revived));
+        }
+
+        [Test]
+        public void WithEveryVoiceHeldByALoop_AOneShotIsDropped_AndNothingIsCut()
+        {
+            var state = AudioDataLoadState.Loaded;
+            player.LoadState = _ => state;
+            var playing = player.Play(Loop(Clip()));
+            var fading = player.Play(Loop(Clip(), 5f));
+            player.Tick(1f);
+            player.Stop(fading);
+            var scheduled = player.Play(Loop(Clip()), startAt: AudioSettings.dspTime + 1000);
+            state = AudioDataLoadState.Loading;
+            var waiting = player.Play(Loop(Clip()));
+            state = AudioDataLoadState.Loaded;
+
+            Assert.AreEqual(SoundHandle.None, player.Play(new Sound { Clip = Clip(), Priority = 1000 }));
+
+            Assert.That(new[] { playing, fading, scheduled, waiting }, Is.All.Matches<SoundHandle>(player.IsPlaying));
+        }
+
+        [Test]
+        public void APlayThatWouldBeDropped_DoesNotLoadItsClip_AndAFailedOneCutsNothing()
+        {
+            var spaced = new Sound { Clip = Clip(), Spacing = 1000f, Priority = 1 };
+            player.Play(spaced);
+            var kept = new List<SoundHandle>();
+            for (var i = 1; i < Voices; i++)
+            {
+                kept.Add(player.Play(new Sound { Clip = Clip(), Priority = 1 }));
+            }
+
+            var asked = 0;
+            player.LoadState = _ =>
+            {
+                asked++;
+                return AudioDataLoadState.Failed;
+            };
+            Assert.IsFalse(player.Play(spaced).IsValid);
+            Assert.IsFalse(player.Play(new Sound { Clip = Clip() }).IsValid);
+            Assert.AreEqual(0, asked, "too soon, and no voice for it");
+
+            Assert.IsFalse(player.Play(new Sound { Clip = Clip(), Priority = 2 }).IsValid);
+            Assert.AreEqual(1, asked);
+            Assert.That(kept, Is.All.Matches<SoundHandle>(player.IsPlaying));
+        }
+
+        [Test]
+        public void ASteadySource_IsNotWrittenTo()
+        {
+            var handle = player.Play(Loop(Clip()));
+            player.Tick(0.1f);
+            var source = SourceOf(handle);
+            source.volume = 0.123f;
+            source.pitch = 1.23f;
+
+            player.Tick(0.1f);
+
+            Assert.AreEqual(0.123f, source.volume, "a write would have put it back");
+            Assert.AreEqual(1.23f, source.pitch);
+            player.SetVolume(handle, 0.5f);
+            Assert.AreEqual(0.5f, source.volume);
+            player.Stop(handle);
+            Assert.AreEqual(1f, SourceOf(player.Play(Loop(Clip()))).volume);
+        }
+
+        [Test]
+        public void AnUnchangedVolume_IsNotSavedAgain()
+        {
+            player.SetVolume("Effects", 0.5f);
+            player.SetVolume("Effects", 0.5f);
+            Assert.AreEqual(1, store.Saves);
+        }
+
+        [Test]
+        public void NullGroupsAndSounds_AreLeftOut()
+        {
+            using var none = new SoundPlayer(1, store, null);
+            Assert.AreEqual(1f, none.GetVolume("Effects"));
+            Assert.IsTrue(none.Play(new Sound { Clip = Clip() }).IsValid);
+            Assert.AreEqual(1f, none.Load(null));
+
+            using var some = new SoundPlayer(1, store, null, "Ambience");
+            some.SetVolume("Ambience", 0.5f);
+            Assert.AreEqual(0.5f, some.GetVolume(null), "the first named one is the default");
+        }
+
+        [Test]
         public void NothingIsAllocated_PerFrame_OrPerPlayOnceWarm()
         {
             var fading = Loop(Clip(), 100f);
             var steady = new Sound { Clip = Clip(), Group = "Ambience", Loop = true };
-            var shot = new Sound { Clip = Clip(), PitchVariation = 0.1f, Spacing = 0.0001f, Voices = 1 };
+            var shot = new Sound { Clip = Clip(), PitchVariation = 0.1f, Voices = 1 };
             var handle = player.Play(fading);
             player.Play(steady);
+            var played = SoundHandle.None;
             TestDelegate frame = () => player.Tick(0.001f);
             TestDelegate play = () =>
             {
-                var played = player.Play(shot, 0.5f, 1.1f, 0.2f);
+                played = player.Play(shot, 0.5f, 1.1f, 0.2f);
                 player.SetVolume(played, 1f, 1f);
                 player.SetPitch(played, 1f, 1f);
                 player.IsPlaying(played);
                 player.Play(steady);
                 player.TryGetSource(handle, out _);
-                player.Stop(played);
             };
-            player.Play(shot);
-            frame();
             play();
+            frame();
+            var replaced = played;
 
             Assert.That(frame, Is.Not.AllocatingGCMemory());
             Assert.That(play, Is.Not.AllocatingGCMemory());
+            Assert.IsTrue(player.IsPlaying(played), "the play measured was accepted");
+            Assert.IsFalse(player.IsPlaying(replaced), "in the place of the one before");
+
+            player.StopAll();
+            Assert.That(frame, Is.Not.AllocatingGCMemory());
+        }
+
+        [UnityTest]
+        public IEnumerator NothingIsAllocated_BySpacedPlaysOnceWarm()
+        {
+            player.Dispose();
+            player = new SoundPlayer(20, store, "Effects");
+            var sounds = new Sound[20];
+            var handles = new SoundHandle[sounds.Length];
+            TestDelegate play = () =>
+            {
+                for (var i = 0; i < sounds.Length; i++)
+                {
+                    handles[i] = player.Play(sounds[i]);
+                }
+            };
+            for (var i = 0; i < sounds.Length; i++)
+            {
+                sounds[i] = new Sound { Clip = Clip(), Spacing = 0.2f, Voices = 1 };
+                Assert.IsTrue(player.Play(sounds[i]).IsValid);
+                for (var after = Time.unscaledTimeAsDouble + 0.21; i == 0 && Time.unscaledTimeAsDouble < after;)
+                {
+                    yield return null;
+                }
+            }
+
+            for (var round = 0; round < 2; round++)
+            {
+                var after = Time.unscaledTimeAsDouble + 0.25;
+                for (var soon = Soon(); Still(Time.unscaledTimeAsDouble < after, soon);)
+                {
+                    yield return null;
+                }
+
+                Assert.That(play, Is.Not.AllocatingGCMemory());
+                Assert.That(handles, Is.All.Matches<SoundHandle>(player.IsPlaying), "all accepted, all spaced at once");
+                Assert.That(play, Is.Not.AllocatingGCMemory(), "dropped ones too");
+                Assert.That(handles, Is.All.EqualTo(SoundHandle.None));
+            }
+        }
+
+        [Test]
+        public void TheFirstTimeManySoundsAreSpacedAtOnce_AllocatesNothing()
+        {
+            var clip = Clip();
+            var sounds = new Sound[60];
+            for (var i = 0; i < sounds.Length; i++)
+            {
+                sounds[i] = new Sound { Clip = clip, Spacing = i == 0 ? 0f : 1000f };
+            }
+
+            player.Play(sounds[0]);
+            var accepted = 0;
+            Assert.That(() =>
+            {
+                for (var i = 1; i < sounds.Length; i++)
+                {
+                    accepted += player.Play(sounds[i]).IsValid ? 1 : 0;
+                }
+            }, Is.Not.AllocatingGCMemory());
+            Assert.AreEqual(sounds.Length - 1, accepted);
         }
 
         private static Sound Loop(AudioClip clip, float fade = 0f)
@@ -767,6 +1100,29 @@ namespace Shared.Sound.Tests
         {
             Assert.IsTrue(player.TryGetSource(handle, out var source), "it has a voice");
             return source;
+        }
+
+        // Apart, so that the test's own locals keep nothing.
+        private void PlayAndStop(string name, float spacing)
+        {
+            var clip = AudioClip.Create(name, Rate, 1, Rate, false);
+            clip.SetData(new float[Rate], 0);
+            player.Play(new Sound { Clip = clip, Spacing = spacing });
+            player.StopAll();
+            Assert.IsTrue(IsKept(name));
+        }
+
+        private static bool IsKept(string name)
+        {
+            foreach (var clip in Resources.FindObjectsOfTypeAll<AudioClip>())
+            {
+                if (clip.name == name)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static int Sounding()
@@ -784,6 +1140,8 @@ namespace Shared.Sound.Tests
         {
             public readonly Dictionary<string, float> Saved = new();
 
+            public int Saves { get; private set; }
+
             public float Load(string group, float fallback)
             {
                 return Saved.TryGetValue(group, out var volume) ? volume : fallback;
@@ -792,6 +1150,7 @@ namespace Shared.Sound.Tests
             public void Save(string group, float volume)
             {
                 Saved[group] = volume;
+                Saves++;
             }
         }
 

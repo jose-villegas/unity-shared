@@ -139,6 +139,44 @@ namespace Shared.Sound.Tests
             Assert.AreEqual(3, clicks);
         }
 
+        [UnityTest]
+        public IEnumerator AButtonWhoseClickableIsReplaced_StillTapsOnce_AndTheOldOneIsLetGo()
+        {
+            var button = Add();
+            yield return null;
+            Click(button);
+            var old = button.clickable;
+            button.clickable = new Clickable(() => clicks++);
+            Click(button);
+            Submit(button);
+            Assert.AreEqual(3, taps);
+            Assert.AreEqual(3, clicks);
+
+            buttonTaps.Dispose();
+            Click(button);
+            button.clickable = old;
+            Click(button);
+            Assert.AreEqual(5, clicks);
+            Assert.AreEqual(3, taps, "neither is listened to");
+        }
+
+        [UnityTest]
+        public IEnumerator AButtonWithoutAClickable_IsLeftWithoutOne()
+        {
+            var button = Add();
+            yield return null;
+            Click(button);
+            button.clickable = null;
+            Click(button);
+            Submit(button);
+            Assert.IsNull(button.clickable);
+            Assert.AreEqual(1, taps);
+
+            button.clickable = new Clickable(() => clicks++);
+            Click(button);
+            Assert.AreEqual(2, taps);
+        }
+
         private Button Add()
         {
             var button = new Button(() => clicks++);

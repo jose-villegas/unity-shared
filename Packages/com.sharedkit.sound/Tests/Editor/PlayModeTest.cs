@@ -27,7 +27,11 @@ namespace Shared.Sound.Tests
             EditorSettings.enterPlayModeOptionsEnabled = true;
             EditorSettings.enterPlayModeOptions = EnterPlayModeOptions.DisableDomainReload;
             yield return new EnterPlayMode(false);
-            Make(new GameObject("Listener")).AddComponent<AudioListener>();
+            if (Object.FindAnyObjectByType<AudioListener>() == null)
+            {
+                Make(new GameObject("Listener")).AddComponent<AudioListener>();
+            }
+
             SetUp();
         }
 
@@ -54,6 +58,19 @@ namespace Shared.Sound.Tests
 
         protected virtual void TearDown()
         {
+        }
+
+        /// <summary>When a wait that starts now has taken too long.</summary>
+        protected static float Soon()
+        {
+            return Time.realtimeSinceStartup + 10f;
+        }
+
+        /// <summary>A wait's condition, failing the test once it has taken too long.</summary>
+        protected static bool Still(bool waiting, float soon)
+        {
+            Assert.IsTrue(!waiting || Time.realtimeSinceStartup < soon, "timed out");
+            return waiting;
         }
 
         protected T Make<T>(T item) where T : Object

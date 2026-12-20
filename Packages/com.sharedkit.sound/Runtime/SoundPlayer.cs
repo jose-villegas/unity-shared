@@ -7,25 +7,36 @@ namespace Shared.Sound
     /// <summary>
     /// Plays a game's sounds. Its voices outlive scene loads, so a game keeps one player for as long as it runs.
     /// Everything is timed in unscaled time. A sound that can't play returns <see cref="SoundHandle.None"/>, which
-    /// is safe to use, and nothing here throws for a missing clip or a play that is over.
+    /// is safe to use, and nothing here throws for a missing clip or a play that is over. Dispose a player that is no
+    /// longer needed.
     /// </summary>
     public sealed class SoundPlayer : IDisposable
     {
+        // Room for the sounds within their spacing at one time; more than this make the list grow.
+        private const int SpacedAtOnce = 64;
+
+        // Shared, so that no two players give the same handle.
+        private static long plays;
+
         private readonly Voice[] voices;
         private readonly string[] groups;
         private readonly float[] levels;
         private readonly IVolumeStore store;
-        private readonly List<Spaced> spaced = new();
-        private readonly HashSet<object> warned = new();
+        private readonly List<Spaced> spaced = new(SpacedAtOnce);
+        private readonly HashSet<EntityId> failed = new();
+        private readonly HashSet<string> unknown = new();
         private readonly System.Random random = new();
         private readonly Action<float> tick;
+        private readonly Action lost;
         private SoundHost host;
-        private long plays;
+        private int session;
         private bool disposed;
 
         /// <param name="voices">How many sounds play at once, loops included.</param>
         /// <param name="store">Where the volumes are kept, or null to keep none. Read once, here.</param>
-        /// <param name="groups">The groups of sounds that have a volume each. The first is the default.</param>
+        /// <param name="groups">
+        /// The groups of sounds that have a volume each. The first is the default; null or empty names are left out.
+        /// </param>
         public SoundPlayer(int voices, IVolumeStore store, params string[] groups)
         {
             this.voices = new Voice[Mathf.Max(1, voices)];
@@ -35,14 +46,15 @@ namespace Shared.Sound
             }
 
             this.store = store;
-            this.groups = groups;
-            levels = new float[groups.Length];
-            for (var i = 0; i < groups.Length; i++)
+            this.groups = Array.FindAll(groups ?? Array.Empty<string>(), group => !string.IsNullOrEmpty(group));
+            levels = new float[this.groups.Length];
+            for (var i = 0; i < levels.Length; i++)
             {
-                levels[i] = Level(store?.Load(groups[i], 1f) ?? 1f);
+                levels[i] = Level(store?.Load(this.groups[i], 1f) ?? 1f);
             }
 
             tick = Tick;
+            lost = Lose;
         }
 
         /// <summary>Stands in for <see cref="AudioClip.loadState"/> in tests.</summary>
@@ -51,6 +63,9 @@ namespace Shared.Sound
         public void Dispose()
         {
             StopAll();
+            spaced.Clear();
+            failed.Clear();
+            unknown.Clear();
             disposed = true;
             if (host != null)
             {
@@ -60,8 +75,11 @@ namespace Shared.Sound
 
         /// <summary>
         /// Plays a sound. A loop already playing this clip is left as it is and its handle returned, so every scene
-        /// can ask for the same one; one fading out comes back up. A clip not loaded yet starts loading: a loop
-        /// starts once it has, a one-shot is dropped.
+        /// can ask for the same one. One fading out comes back up as a new play, at this volume and pitch. Either way
+        /// the sound that started the loop decides the rest until it ends: its group, pan, fades and own volume.
+        /// <para>A clip not loaded yet is loaded, which can stall the game: <see cref="Load(IReadOnlyList{Sound})"/>
+        /// does it ahead. One set to load in the background is not waited for: a loop starts once it has loaded, a
+        /// one-shot is dropped.</para>
         /// </summary>
         /// <param name="volume">Times the sound's own.</param>
         /// <param name="pitch">Times the sound's variation; 2 is an octave up and twice as fast.</param>
@@ -82,21 +100,21 @@ namespace Shared.Sound
                 return SoundHandle.None;
             }
 
-            var state = Load(clip);
-            if (state != AudioDataLoadState.Loaded && (state == AudioDataLoadState.Failed || !sound.Loop))
-            {
-                return SoundHandle.None;
-            }
-
-            EnsureHost();
-            pitch *= 1f + sound.PitchVariation * (2f * (float)random.NextDouble() - 1f);
-            if (sound.Loop && TryJoin(sound, clip, volume, pitch, out var playing))
+            if (sound.Loop && TryJoin(clip, volume, pitch, out var playing))
             {
                 return playing;
             }
 
+            var group = GroupOf(sound.Group);
             var now = Time.unscaledTimeAsDouble;
-            if (TooSoon(sound, now) || !TryClaim(sound, out var index))
+            if (TooSoon(sound, now) || !TryFindVoice(sound, out var index))
+            {
+                return SoundHandle.None;
+            }
+
+            // Only now, as it can stall. Nothing has been cut for a clip that turns out not to play.
+            var state = Load(clip);
+            if (state != AudioDataLoadState.Loaded && (state == AudioDataLoadState.Failed || !sound.Loop))
             {
                 return SoundHandle.None;
             }
@@ -106,9 +124,16 @@ namespace Shared.Sound
                 spaced.Add(new Spaced { Sound = sound, Until = now + sound.Spacing });
             }
 
+            EnsureHost();
             var voice = voices[index];
-            voice.Begin(++plays, sound, clip, GroupOf(sound.Group), volume, pitch);
-            voice.Prepare(pan, startAt, LevelOf(voice.Group));
+            if (voice.Source == null)
+            {
+                AddSource(voice);
+            }
+
+            voice.Release();
+            voice.Begin(++plays, sound, clip, group, volume, pitch * Variation(sound));
+            voice.Prepare(pan, startAt, LevelOf(group));
             if (state == AudioDataLoadState.Loaded)
             {
                 voice.Start();
@@ -146,13 +171,16 @@ namespace Shared.Sound
             }
         }
 
-        /// <summary>Changes the volume the sound was played at, over some seconds.</summary>
+        /// <summary>
+        /// Changes the volume the sound was played at, over some seconds, which count from its start if it hasn't
+        /// started.
+        /// </summary>
         public void SetVolume(SoundHandle handle, float volume, float seconds = 0f)
         {
             Find(handle)?.SetVolume(volume, seconds);
         }
 
-        /// <summary>Changes the pitch the sound was played at, over some seconds.</summary>
+        /// <summary>Changes the pitch the sound was played at, over some seconds, as its volume is.</summary>
         public void SetPitch(SoundHandle handle, float pitch, float seconds = 0f)
         {
             Find(handle)?.SetPitch(pitch, seconds);
@@ -160,7 +188,7 @@ namespace Shared.Sound
 
         /// <summary>
         /// The source a sound plays on, to read its position or route it to a mixer group. It is the sound's only
-        /// until the play ends, and its volume and pitch are set every frame: change those with
+        /// until the play ends, and its volume and pitch are this player's to write: change those with
         /// <see cref="SetVolume(SoundHandle, float, float)"/> and <see cref="SetPitch"/>.
         /// </summary>
         public bool TryGetSource(SoundHandle handle, out AudioSource source)
@@ -175,29 +203,39 @@ namespace Shared.Sound
             return LevelOf(GroupOf(group));
         }
 
-        /// <summary>Sets and saves the player's volume for a group, heard in what is already playing too.</summary>
+        /// <summary>Changes and saves the player's volume for a group, heard in what is already playing too.</summary>
         public void SetVolume(string group, float volume)
         {
             var index = GroupOf(group);
-            if (index < 0)
+            volume = Level(volume);
+            if (index < 0 || levels[index] == volume)
             {
                 return;
             }
 
-            levels[index] = Level(volume);
-            store?.Save(groups[index], levels[index]);
+            levels[index] = volume;
+            foreach (var voice in voices)
+            {
+                if (!voice.Free && !voice.Broken && voice.Group == index)
+                {
+                    voice.SetLevel(volume);
+                }
+            }
+
+            store?.Save(groups[index], volume);
         }
 
         /// <summary>
-        /// Starts loading the clips that aren't loaded and returns how many are done, 0 to 1. A browser decodes clips
-        /// after the game starts, and a clip may be set to load in the background: a game waits for 1 before it needs
-        /// them. A clip that failed counts as done and stays silent.
+        /// Loads the clips that aren't loaded and returns how many are done, 0 to 1. Call it where a stall doesn't
+        /// matter, as on a loading screen. A browser decodes clips after the game starts, and a clip may be set to load
+        /// in the background: a game waits for 1 before it needs them. A clip that failed counts as done and stays
+        /// silent.
         /// </summary>
         public float Load(IReadOnlyList<Sound> sounds)
         {
             var total = 0;
             var done = 0;
-            for (var i = 0; i < sounds.Count; i++)
+            for (var i = 0; i < (sounds?.Count ?? 0); i++)
             {
                 if (sounds[i] == null || sounds[i].Clip == null)
                 {
@@ -216,6 +254,7 @@ namespace Shared.Sound
 
         internal void Tick(float seconds)
         {
+            Expire(Time.unscaledTimeAsDouble);
             if (AudioListener.pause)
             {
                 return;
@@ -241,6 +280,11 @@ namespace Shared.Sound
             return difference < 0 || difference == 0 && voice.Play < than.Play;
         }
 
+        private float Variation(Sound sound)
+        {
+            return 1f + sound.PitchVariation * (2f * (float)random.NextDouble() - 1f);
+        }
+
         private bool Advance(Voice voice, float seconds)
         {
             if (voice.Broken)
@@ -250,7 +294,7 @@ namespace Shared.Sound
 
             if (!voice.Waiting)
             {
-                return voice.Tick(seconds, LevelOf(voice.Group));
+                return voice.Tick(seconds);
             }
 
             var state = Load(voice.Clip);
@@ -277,7 +321,7 @@ namespace Shared.Sound
                 state = LoadState(clip);
             }
 
-            if (state == AudioDataLoadState.Failed && warned.Add(clip))
+            if (state == AudioDataLoadState.Failed && failed.Add(clip.GetEntityId()))
             {
                 SoundLog.LogWarn("The clip " + clip.name + " couldn't be loaded, so it is silent.");
             }
@@ -294,30 +338,44 @@ namespace Shared.Sound
                 return;
             }
 
-            spaced.Clear();
-            host = SoundHost.Create(tick);
+            host = SoundHost.Create(tick, lost);
             foreach (var voice in voices)
             {
-                var source = host.gameObject.AddComponent<AudioSource>();
-                source.playOnAwake = false;
-                voice.Attach(source);
+                AddSource(voice);
+            }
+        }
+
+        private void AddSource(Voice voice)
+        {
+            var source = host.gameObject.AddComponent<AudioSource>();
+            source.playOnAwake = false;
+            voice.Attach(source);
+        }
+
+        // The host is gone, and every play with it. What was played lately still was, unless the app is closing.
+        private void Lose()
+        {
+            StopAll();
+            if (SoundHost.Quitting)
+            {
+                spaced.Clear();
             }
         }
 
         // By clip, not by sound: two scenes may each hold settings of their own for the same loop.
-        private bool TryJoin(Sound sound, AudioClip clip, float volume, float pitch, out SoundHandle handle)
+        private bool TryJoin(AudioClip clip, float volume, float pitch, out SoundHandle handle)
         {
             for (var i = 0; i < voices.Length; i++)
             {
                 var voice = voices[i];
-                if (voice.Free || !voice.Loop || voice.Clip != clip)
+                if (voice.Free || voice.Broken || !voice.Loop || voice.Clip != clip)
                 {
                     continue;
                 }
 
                 if (voice.Stopping)
                 {
-                    voice.Revive(++plays, volume, pitch, sound.FadeIn);
+                    voice.Revive(++plays, volume, pitch * Variation(voice.Sound));
                 }
 
                 handle = new SoundHandle(i, voice.Play);
@@ -328,15 +386,29 @@ namespace Shared.Sound
             return false;
         }
 
-        private bool TooSoon(Sound sound, double now)
+        private void Expire(double now)
         {
+            if (session != SoundHost.Session)
+            {
+                session = SoundHost.Session;
+                spaced.Clear();
+            }
+
             for (var i = spaced.Count - 1; i >= 0; i--)
             {
                 if (now >= spaced[i].Until)
                 {
                     spaced.RemoveAt(i);
                 }
-                else if (spaced[i].Sound == sound)
+            }
+        }
+
+        private bool TooSoon(Sound sound, double now)
+        {
+            Expire(now);
+            foreach (var recent in spaced)
+            {
+                if (recent.Sound == sound)
                 {
                     return true;
                 }
@@ -345,7 +417,8 @@ namespace Shared.Sound
             return false;
         }
 
-        private bool TryClaim(Sound sound, out int index)
+        /// <summary>The voice a sound may have. What it is playing goes on until the sound takes it.</summary>
+        private bool TryFindVoice(Sound sound, out int index)
         {
             var own = 0;
             var oldest = -1;
@@ -354,7 +427,7 @@ namespace Shared.Sound
             for (var i = 0; i < voices.Length; i++)
             {
                 var voice = voices[i];
-                if (voice.Free)
+                if (voice.Free || voice.Broken)
                 {
                     free = i;
                     continue;
@@ -387,11 +460,6 @@ namespace Shared.Sound
                 index = least >= 0 && voices[least].Sound.Priority <= sound.Priority ? least : -1;
             }
 
-            if (index >= 0)
-            {
-                voices[index].Release();
-            }
-
             return index >= 0;
         }
 
@@ -419,7 +487,7 @@ namespace Shared.Sound
                 return index;
             }
 
-            if (!string.IsNullOrEmpty(group) && warned.Add(group))
+            if (!string.IsNullOrEmpty(group) && unknown.Add(group))
             {
                 SoundLog.LogWarn("There is no group " + group + ": " + groups[0] + " is used instead.");
             }

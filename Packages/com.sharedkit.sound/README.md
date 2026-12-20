@@ -6,22 +6,26 @@ of sounds, and a tap for every UI Toolkit button.
 - **Sounds.** A `Sound` is a clip and how it behaves, serialized where the game tunes it: its volume, pitch variation,
   fades, the seconds between two plays (`Spacing`), how many sound at once (`Voices`) and how important it is
   (`Priority`).
-- **Playing.** A game keeps one `SoundPlayer` for as long as it runs. `Play` returns a `SoundHandle` for stopping the
-  sound or changing its volume and pitch. Once that play is over the handle does nothing, whatever has its voice by
-  then. A sound without a clip, or whose clip failed to load, is silent.
+- **Playing.** A game keeps one `SoundPlayer` for as long as it runs. Dispose a player that is no longer needed. `Play`
+  returns a `SoundHandle` for stopping the sound or changing its volume and pitch. Once that play is over the handle
+  does nothing, whatever has its voice by then. A sound without a clip, or whose clip failed to load, is silent.
 - **Voices.** A sound at its own limit replaces its oldest. With every voice taken, a new sound replaces the least
   important one that is no more important than it, else it is dropped: give what must be heard a higher `Priority`, and
-  a frequent sound never cuts it off. A loop keeps its voice until it is stopped.
+  a frequent sound never cuts it off. A loop keeps its voice until it ends, so with loops in all of them nothing else
+  plays.
 - **Loops.** A loop plays once, however many times it is asked for, and is known by its clip. Each scene can ask for the
-  ambience, with settings of its own, and it carries on. Stopped and asked for again while it fades, it comes back up
-  from where it is. How clean the seam is depends on the clip: cut it to loop, and don't make it from an MP3, which
+  ambience and it carries on. Stopped and asked for again while it fades, it comes back up from where it is, at the new
+  play's volume and pitch. Until it ends, the `Sound` that started it decides its group, pan, fades and own volume,
+  whichever asks. How clean the seam is depends on the clip: cut it to loop, and don't make it from an MP3, which
   pads its ends.
-- **Volumes.** Each group has one, 0 to 1, read from the game's `IVolumeStore` at the start and saved on every change.
+- **Volumes.** Each group has one, 0 to 1, read from the game's `IVolumeStore` at the start and saved when it changes.
 - **Time.** Spacing and fades run in unscaled time, whatever the game's speed. While `AudioListener.pause` is on,
   fades hold and no sound ends.
-- **Loading.** A clip not loaded yet starts loading when played: a loop starts once it has, a one-shot is dropped rather
-  than heard late. `Load` loads clips ahead and says how far along they are, which the web needs.
-- **Allocation.** None per frame, and none per play once each sound has played. The first play makes the voices.
+- **Loading.** Playing a clip that isn't loaded loads it there and then, which can stall the game. One set to load in
+  the background, or any on the web, takes longer: a loop starts once it has, a one-shot is dropped rather than heard
+  late. `Load` loads clips ahead, on a loading screen say, and says how far along they are.
+- **Allocation.** None per frame. The first play makes the voices; a play after that, of a loaded clip, makes nothing
+  while up to 64 sounds are within their spacing at once.
 - **Logging** goes through `SoundLog.Warn`, which the game may point at its own logger; by default it goes to the Unity
   console.
 
@@ -39,7 +43,7 @@ read its position or route it to a mixer group.
 
 ## Wiring it in a game
 
-One player, kept by the game rather than by a scene, and the volumes in the game's own save:
+One player, kept by the game rather than by a scene. The volumes go in the game's own save, here its `GameSave`:
 
 ```csharp
 public static class GameSound
@@ -50,9 +54,9 @@ public static class GameSound
 
     private sealed class Volumes : IVolumeStore
     {
-        public float Load(string group, float fallback) => PlayerPrefs.GetFloat("Volume." + group, fallback);
+        public float Load(string group, float fallback) => GameSave.ReadVolume(group, fallback);
 
-        public void Save(string group, float volume) => PlayerPrefs.SetFloat("Volume." + group, volume);
+        public void Save(string group, float volume) => GameSave.WriteVolume(group, volume);
     }
 }
 ```
@@ -65,7 +69,7 @@ A one-shot, quiet and often, and one that must be heard:
 
 public void OnSpark() => GameSound.Player.Play(spark);
 
-public void OnDanger() => GameSound.Player.Play(alarm);
+public void OnAlarm() => GameSound.Player.Play(alarm);
 ```
 
 A loop across scenes. Every scene that wants it asks for it as it opens, and none stops it as it closes:
@@ -106,8 +110,7 @@ private void OnDisable() => taps.Dispose();
 ```
 
 `ButtonTaps` follows the buttons' own `clicked`, so a disabled button or a finger sliding off makes no tap. Make one
-for each root, and none for a root inside another, whose buttons would tap twice. A button whose `clickable` is replaced
-after its first press is no longer followed.
+for each root, and none for a root inside another, whose buttons would tap twice.
 
 Waiting for clips at a loading screen:
 
