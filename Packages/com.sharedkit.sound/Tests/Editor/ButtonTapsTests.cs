@@ -177,6 +177,85 @@ namespace Shared.Sound.Tests
             Assert.AreEqual(2, taps);
         }
 
+        [UnityTest]
+        public IEnumerator AClickableHandedToAnotherButtonDuringItsClick_TapsOnceThere([Values] bool keyboard)
+        {
+            var from = Add();
+            var to = Add();
+            var handed = from.clickable;
+            from.clicked += () =>
+            {
+                if (from.clickable == handed)
+                {
+                    from.clickable = new Clickable(() => clicks++);
+                    to.clickable = handed;
+                }
+            };
+            yield return null;
+
+            Activate(from, keyboard);
+            Assert.AreEqual(1, taps, "its own click");
+            Assert.AreSame(handed, to.clickable);
+            Activate(to, keyboard);
+            Assert.AreEqual(2, taps, "where it is now");
+            Activate(from, keyboard);
+            Assert.AreEqual(3, taps, "where it was");
+            Activate(to, keyboard);
+            Assert.AreEqual(4, taps, "still listened to");
+            Assert.AreEqual(4, clicks);
+
+            buttonTaps.Dispose();
+            Activate(from, keyboard);
+            Activate(to, keyboard);
+            Assert.AreEqual(6, clicks);
+            Assert.AreEqual(4, taps, "nothing after Dispose");
+        }
+
+        [UnityTest]
+        public IEnumerator DisposedByItsOwnTap_TapsNoMore([Values] bool keyboard)
+        {
+            buttonTaps.Dispose();
+            buttonTaps = new ButtonTaps(root, () =>
+            {
+                taps++;
+                buttonTaps.Dispose();
+            });
+            var button = Add();
+            yield return null;
+            Activate(button, keyboard);
+            Activate(button, keyboard);
+            Assert.AreEqual(2, clicks);
+            Assert.AreEqual(1, taps);
+        }
+
+        [UnityTest]
+        public IEnumerator DisposedDuringThePress_DoesNotTap([Values] bool keyboard)
+        {
+            // The game's own callback on the root, ahead of the one under test.
+            buttonTaps.Dispose();
+            root.RegisterCallback<PointerDownEvent>(_ => buttonTaps.Dispose(), TrickleDown.TrickleDown);
+            root.RegisterCallback<NavigationSubmitEvent>(_ => buttonTaps.Dispose(), TrickleDown.TrickleDown);
+            buttonTaps = new ButtonTaps(root, () => taps++);
+            var button = Add();
+            yield return null;
+            Activate(button, keyboard);
+            Activate(button, keyboard);
+            Assert.AreEqual(2, clicks);
+            Assert.AreEqual(0, taps);
+        }
+
+        private void Activate(Button button, bool keyboard)
+        {
+            if (keyboard)
+            {
+                Submit(button);
+            }
+            else
+            {
+                Click(button);
+            }
+        }
+
         private Button Add()
         {
             var button = new Button(() => clicks++);

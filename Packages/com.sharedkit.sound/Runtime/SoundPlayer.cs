@@ -100,12 +100,18 @@ namespace Shared.Sound
                 return SoundHandle.None;
             }
 
+            // May warn, and the game may then use this player: what follows goes by how things are after that.
+            var group = GroupOf(sound.Group);
+            if (disposed)
+            {
+                return SoundHandle.None;
+            }
+
             if (sound.Loop && TryJoin(clip, volume, pitch, out var playing))
             {
                 return playing;
             }
 
-            var group = GroupOf(sound.Group);
             var now = Time.unscaledTimeAsDouble;
             if (TooSoon(sound, now) || !TryFindVoice(sound, out var index))
             {
@@ -262,9 +268,9 @@ namespace Shared.Sound
 
             foreach (var voice in voices)
             {
-                if (!voice.Free && !Advance(voice, seconds))
+                if (!voice.Free)
                 {
-                    voice.Release();
+                    Advance(voice, seconds);
                 }
             }
         }
@@ -285,28 +291,46 @@ namespace Shared.Sound
             return 1f + sound.PitchVariation * (2f * (float)random.NextDouble() - 1f);
         }
 
-        private bool Advance(Voice voice, float seconds)
+        private void Advance(Voice voice, float seconds)
         {
-            if (voice.Broken)
+            if (voice.Broken || !voice.Waiting && !voice.Tick(seconds))
             {
-                return false;
+                voice.Release();
+                return;
             }
 
             if (!voice.Waiting)
             {
-                return voice.Tick(seconds);
+                return;
             }
 
-            var state = Load(voice.Clip);
+            var clip = voice.Clip;
+            var state = LoadQuietly(clip);
             if (state == AudioDataLoadState.Loaded)
             {
                 voice.Start();
             }
-
-            return state != AudioDataLoadState.Failed;
+            else if (state == AudioDataLoadState.Failed)
+            {
+                // Freed before the warning, as the game may play something else on it then.
+                voice.Release();
+                WarnOfFailed(clip);
+            }
         }
 
+        /// <summary>Warns of a clip that failed, so the game may use this player before it returns.</summary>
         private AudioDataLoadState Load(AudioClip clip)
+        {
+            var state = LoadQuietly(clip);
+            if (state == AudioDataLoadState.Failed)
+            {
+                WarnOfFailed(clip);
+            }
+
+            return state;
+        }
+
+        private AudioDataLoadState LoadQuietly(AudioClip clip)
         {
             // A streamed clip loads as it plays.
             if (clip.loadType == AudioClipLoadType.Streaming)
@@ -321,12 +345,15 @@ namespace Shared.Sound
                 state = LoadState(clip);
             }
 
-            if (state == AudioDataLoadState.Failed && failed.Add(clip.GetEntityId()))
+            return state;
+        }
+
+        private void WarnOfFailed(AudioClip clip)
+        {
+            if (failed.Add(clip.GetEntityId()))
             {
                 SoundLog.LogWarn("The clip " + clip.name + " couldn't be loaded, so it is silent.");
             }
-
-            return state;
         }
 
         // Made on the first play, and again where the last one is gone: the Editor left Play Mode without reloading

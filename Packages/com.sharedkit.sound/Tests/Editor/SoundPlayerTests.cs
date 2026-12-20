@@ -936,8 +936,7 @@ namespace Shared.Sound.Tests
         public void APlayThatWouldBeDropped_DoesNotLoadItsClip_AndAFailedOneCutsNothing()
         {
             var spaced = new Sound { Clip = Clip(), Spacing = 1000f, Priority = 1 };
-            player.Play(spaced);
-            var kept = new List<SoundHandle>();
+            var kept = new List<SoundHandle> { player.Play(spaced) };
             for (var i = 1; i < Voices; i++)
             {
                 kept.Add(player.Play(new Sound { Clip = Clip(), Priority = 1 }));
@@ -955,7 +954,84 @@ namespace Shared.Sound.Tests
 
             Assert.IsFalse(player.Play(new Sound { Clip = Clip(), Priority = 2 }).IsValid);
             Assert.AreEqual(1, asked);
+            Assert.AreEqual(Voices, kept.Count);
             Assert.That(kept, Is.All.Matches<SoundHandle>(player.IsPlaying));
+        }
+
+        [Test]
+        public void AFallbackPlayedWhileWarningOfAFailedLoop_KeepsTheVoice([Values] bool stops, [Values] bool loops)
+        {
+            player.Dispose();
+            player = new SoundPlayer(1, store, "Effects");
+            var state = AudioDataLoadState.Loading;
+            var clip = Clip();
+            player.LoadState = asked => asked == clip ? state : AudioDataLoadState.Loaded;
+            var failed = player.Play(Loop(clip));
+            var fallback = SoundHandle.None;
+            SoundLog.Warn = _ =>
+            {
+                if (stops)
+                {
+                    player.Stop(failed);
+                }
+
+                fallback = player.Play(new Sound { Clip = Clip(), Loop = loops });
+            };
+
+            state = AudioDataLoadState.Failed;
+            player.Tick(0.01f);
+            player.Tick(0.01f);
+
+            Assert.IsFalse(player.IsPlaying(failed));
+            Assert.IsTrue(player.IsPlaying(fallback));
+            Assert.IsTrue(SourceOf(fallback).isPlaying);
+        }
+
+        [Test]
+        public void ALoopPlayedWhileWarningOfItsGroup_IsNotDoubled()
+        {
+            var loop = Loop(Clip());
+            loop.Group = "Efects";
+            var first = SoundHandle.None;
+            SoundLog.Warn = _ => first = player.Play(loop);
+
+            var second = player.Play(loop);
+
+            Assert.IsTrue(first.IsValid);
+            Assert.AreEqual(first, second);
+            Assert.AreEqual(1, Sounding());
+        }
+
+        [Test]
+        public void APlayerDisposedWhileWarning_PlaysNothing()
+        {
+            SoundLog.Warn = _ => player.Dispose();
+
+            var handle = player.Play(new Sound { Clip = Clip(), Group = "Efects" });
+
+            Assert.AreEqual(SoundHandle.None, handle);
+            Assert.AreEqual(0, Sounding());
+        }
+
+        [Test]
+        public void AStoreMayUseThePlayer_WhileItSaves()
+        {
+            var old = player.Play(Loop(Clip()));
+            var next = SoundHandle.None;
+            store.Saving = () =>
+            {
+                store.Saving = null;
+                player.Stop(old);
+                next = player.Play(new Sound { Clip = Clip() });
+                player.SetVolume("Effects", 0.25f);
+            };
+
+            player.SetVolume("Effects", 0.5f);
+
+            Assert.IsFalse(player.IsPlaying(old));
+            Assert.AreEqual(0.25f, player.GetVolume("Effects"));
+            Assert.AreEqual(0.25f, SourceOf(next).volume, 0.0001f);
+            Assert.AreEqual(0.25f, store.Saved["Effects"], "the last one asked for");
         }
 
         [Test]
@@ -1070,10 +1146,10 @@ namespace Shared.Sound.Tests
         }
 
         [Test]
-        public void TheFirstTimeManySoundsAreSpacedAtOnce_AllocatesNothing()
+        public void TheFirstTime64SoundsAreSpacedAtOnce_AllocatesNothing()
         {
             var clip = Clip();
-            var sounds = new Sound[60];
+            var sounds = new Sound[65];
             for (var i = 0; i < sounds.Length; i++)
             {
                 sounds[i] = new Sound { Clip = clip, Spacing = i == 0 ? 0f : 1000f };
@@ -1088,7 +1164,7 @@ namespace Shared.Sound.Tests
                     accepted += player.Play(sounds[i]).IsValid ? 1 : 0;
                 }
             }, Is.Not.AllocatingGCMemory());
-            Assert.AreEqual(sounds.Length - 1, accepted);
+            Assert.AreEqual(64, accepted);
         }
 
         private static Sound Loop(AudioClip clip, float fade = 0f)
@@ -1140,6 +1216,8 @@ namespace Shared.Sound.Tests
         {
             public readonly Dictionary<string, float> Saved = new();
 
+            public Action Saving;
+
             public int Saves { get; private set; }
 
             public float Load(string group, float fallback)
@@ -1151,6 +1229,7 @@ namespace Shared.Sound.Tests
             {
                 Saved[group] = volume;
                 Saves++;
+                Saving?.Invoke();
             }
         }
 

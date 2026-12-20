@@ -15,6 +15,7 @@ namespace Shared.Sound
         private readonly Dictionary<Button, Clickable> buttons = new();
         private readonly VisualElement root;
         private readonly Action tap;
+        private bool disposed;
 
         public ButtonTaps(VisualElement root, Action tap)
         {
@@ -29,6 +30,7 @@ namespace Shared.Sound
 
         public void Dispose()
         {
+            disposed = true;
             root.UnregisterCallback<PointerDownEvent>(Listen, TrickleDown.TrickleDown);
             root.UnregisterCallback<NavigationSubmitEvent>(Listen, TrickleDown.TrickleDown);
             foreach (var pair in buttons)
@@ -41,6 +43,12 @@ namespace Shared.Sound
 
         private void Listen(EventBase evt)
         {
+            // Still called for an event during which another callback disposed this.
+            if (disposed)
+            {
+                return;
+            }
+
             var element = evt.target as VisualElement;
             var button = element as Button ?? element?.GetFirstAncestorOfType<Button>();
             if (button == null)
@@ -60,13 +68,26 @@ namespace Shared.Sound
                 buttons.Remove(button);
             }
 
-            // Through the manipulator: the button's own event would make one where there is none.
-            if (clickable != null)
+            if (clickable == null)
             {
-                buttons.Add(button, clickable);
-                clickable.clicked += tap;
-                button.RegisterCallback<DetachFromPanelEvent>(Leave);
+                return;
             }
+
+            // It may have been another button's, which would leave it listened to twice.
+            foreach (var pair in buttons)
+            {
+                if (pair.Value == clickable)
+                {
+                    Forget(pair.Key, clickable);
+                    buttons.Remove(pair.Key);
+                    break;
+                }
+            }
+
+            // Through the manipulator: the button's own event would make one where there is none.
+            buttons.Add(button, clickable);
+            clickable.clicked += tap;
+            button.RegisterCallback<DetachFromPanelEvent>(Leave);
         }
 
         private void Leave(DetachFromPanelEvent evt)

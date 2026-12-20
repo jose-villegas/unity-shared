@@ -24,8 +24,9 @@ of sounds, and a tap for every UI Toolkit button.
 - **Loading.** Playing a clip that isn't loaded loads it there and then, which can stall the game. One set to load in
   the background, or any on the web, takes longer: a loop starts once it has, a one-shot is dropped rather than heard
   late. `Load` loads clips ahead, on a loading screen say, and says how far along they are.
-- **Allocation.** None per frame. The first play makes the voices; a play after that, of a loaded clip, makes nothing
-  while up to 64 sounds are within their spacing at once.
+- **Allocation.** The first play makes the voices. After that an ordinary frame or play makes nothing: one of loaded
+  clips, in groups the player has, on sources the game hasn't destroyed, with up to 64 sounds within their spacing at
+  once. A warning makes its text.
 - **Logging** goes through `SoundLog.Warn`, which the game may point at its own logger; by default it goes to the Unity
   console.
 
