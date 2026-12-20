@@ -290,6 +290,34 @@ arm.hand.setAttribute("href", href("capybara_hand"));
 arm.hand.setAttribute("width", SRC.capybara_hand[0]);
 arm.hand.setAttribute("height", SRC.capybara_hand[1]);
 arm.root.appendChild(arm.hand);
+// The tag's 100 is underlined twice, as the 100 emoji is: once the tag is up, two strokes are swiped on under it, left
+// to right, the lower one shorter. They are in the hand art's pixels, turned to the tag's own axes (tilt): each runs
+// from one x to the other, its ends at y and its middle bowed up by bow, width across at its thickest; the times are
+// after T.arm.
+const UNDERLINE = {
+  tilt: -39.5, colour: "#d81e10",
+  strokes: [{ x: [-112, 250], y: 692, bow: 22, width: 31, start: 750, sweep: 200 },
+    { x: [-52, 196], y: 729, bow: 14, width: 25, start: 910, sweep: 160 }],
+};
+arm.marks = svgEl("g", {}, arm.root);
+const underlines = UNDERLINE.strokes.map(s => ({ ...s,
+  el: svgEl("path", { fill: UNDERLINE.colour, transform: `rotate(${UNDERLINE.tilt})` }, arm.marks) }));
+// The stroke as far as it has been drawn (0 to 1): a marker's, blunt where it starts and thinning to where it ends.
+function underlinePath({ x: [x0, x1], y, bow, width }, drawn) {
+  if (drawn <= 0) {
+    return "";
+  }
+  const steps = 24, upper = [], lower = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = drawn * i / steps;
+    const half = width / 2 * Math.min(1, Math.sqrt(u / 0.06 + 0.15)) * (1 - 0.55 * u * u);
+    const x = lerp(x0, x1, u), mid = y - bow * 4 * u * (1 - u);
+    upper.push(`${x} ${mid - half}`);
+    lower.unshift(`${x} ${mid + half}`);
+  }
+  const tip = width / 2 * (1 - 0.55 * drawn * drawn), butt = width / 2 * Math.sqrt(0.15);
+  return `M${upper.join("L")}A${tip} ${tip} 0 0 1 ${lower.join("L")}A${butt} ${butt} 0 0 1 ${upper[0]}Z`;
+}
 // The sleeve's end, in front of the cuff: the hand art was cut straight across at the cuff, and the sleeve's opening
 // curves round the wrist, so its rim is drawn over that cut, curving in, with the cuff filled in up to it. The cuff's
 // colours run across it as the art's do: cream, then its shaded side.
@@ -348,6 +376,7 @@ function poseArm(turn, wrist = 0) {
   const [ax, ay] = ARM.handAttach;
   arm.hand.setAttribute("transform", `translate(${w[0]} ${w[1]}) rotate(${fd - ARM.handAxis + wrist}) ` +
     `scale(${ARM.handScale}) translate(${-ax} ${-ay})`);
+  arm.marks.setAttribute("transform", arm.hand.getAttribute("transform"));
 }
 const mangoL = piece("mango", 522, 556, 78);
 const mangoR = piece("mango", 1082, 560, 72);
@@ -1092,6 +1121,10 @@ function render(t) {
     const lift = spring(seg(t, T.arm + 200, T.arm + 1000), 1.4, 4.5);
     const wrist = -ring(seg(t, T.arm + 180, T.arm + 1300), 1.6, 4) * 16 + dip * 1.2 * (1 - clamp01(lift));
     poseArm(lerp(ARM.rest + dip, ARM.raised, lift), wrist);
+    for (const line of underlines) {
+      const from = T.arm + line.start;
+      line.el.setAttribute("d", underlinePath(line, easeOut(seg(t, from, from + line.sweep))));
+    }
     for (const rim of glareRims) {
       const g = seg(t, T.arm + GLARE.start + rim.delay, T.arm + GLARE.start + rim.delay + GLARE.sweep);
       const shine = Math.sin(Math.PI * g);
