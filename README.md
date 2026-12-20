@@ -12,6 +12,7 @@ except `com.google.play.games`, Google's Apache 2.0 plugin, and the [Baiyuandian
 | [`com.sharedkit.introvideo`](Packages/com.sharedkit.introvideo/README.md) | A video played once as the app opens, over the first screen while it loads, and a baker that renders an HTML animation to it |
 | [`com.sharedkit.leaderboards`](Packages/com.sharedkit.leaderboards/README.md) | World and country leaderboards over Google Play Games: scores kept until sent, a scoreboard's logic, and a script that makes the country boards |
 | [`com.sharedkit.localization`](Packages/com.sharedkit.localization/README.md) | Text in many languages from plain-text tables, with plurals, the device's language picked automatically, self-updating TextMesh Pro labels and fallback fonts for other scripts |
+| [`com.sharedkit.odometer`](Packages/com.sharedkit.odometer/README.md) | Rolling digits and state icons for UI Toolkit and integer counters for TextMesh Pro |
 
 ## Using a package
 

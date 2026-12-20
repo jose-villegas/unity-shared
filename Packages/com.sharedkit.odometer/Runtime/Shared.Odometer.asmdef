@@ -1,0 +1,5 @@
+{
+    "name": "Shared.Odometer",
+    "rootNamespace": "Shared.Odometer",
+    "references": ["Unity.TextMeshPro", "UnityEngine.UI"]
+}
