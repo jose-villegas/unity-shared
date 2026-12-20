@@ -24,11 +24,12 @@ namespace Shared.Odometer
             _outgoing = new Label { pickingMode = PickingMode.Ignore };
             var style = _outgoing.style;
             style.position = Position.Absolute;
-            style.left = style.right = style.top = style.bottom = 0;
             style.marginLeft = style.marginRight = style.marginTop = style.marginBottom = 0;
+            style.paddingLeft = style.paddingRight = style.paddingTop = style.paddingBottom = 0;
             style.whiteSpace = WhiteSpace.NoWrap;
             style.display = DisplayStyle.None;
-            label.Add(_outgoing);
+            // A child prevents Yoga from measuring a label by its text. Keep the overlay a sibling.
+            label.RegisterCallback<GeometryChangedEvent>(OnLayout);
             label.PostProcessTextVertices += Incoming;
             _outgoing.PostProcessTextVertices += Outgoing;
             _drum = new Drum(label, seconds, Render);
@@ -37,6 +38,7 @@ namespace Shared.Odometer
         public void Dispose()
         {
             _drum.Dispose();
+            _label.UnregisterCallback<GeometryChangedEvent>(OnLayout);
             _label.PostProcessTextVertices -= Incoming;
             _outgoing.PostProcessTextVertices -= Outgoing;
             _outgoing.RemoveFromHierarchy();
@@ -44,7 +46,7 @@ namespace Shared.Odometer
 
         public void Show(string formatted, int direction = 1)
         {
-            if (direction == 0 || _current == null)
+            if (direction == 0 || _current == null || _label.parent == null)
             {
                 _label.text = _current = formatted;
                 _drum.Finish();
@@ -60,17 +62,41 @@ namespace Shared.Odometer
             {
                 _previous = _current;
                 _direction = Math.Sign(direction);
+                if (_outgoing.parent != _label.parent)
+                {
+                    _label.parent.Add(_outgoing);
+                }
                 _outgoing.text = _previous;
                 _outgoing.style.display = DisplayStyle.Flex;
                 var layout = _label.resolvedStyle;
                 _outgoing.style.unityTextAlign = layout.unityTextAlign;
-                _outgoing.style.paddingLeft = layout.paddingLeft;
-                _outgoing.style.paddingRight = layout.paddingRight;
-                _outgoing.style.paddingTop = layout.paddingTop;
-                _outgoing.style.paddingBottom = layout.paddingBottom;
+                _outgoing.style.unityFont = layout.unityFont;
+                _outgoing.style.unityFontDefinition = layout.unityFontDefinition;
+                _outgoing.style.unityFontStyleAndWeight = layout.unityFontStyleAndWeight;
+                _outgoing.style.fontSize = layout.fontSize;
+                _outgoing.style.color = layout.color;
+                Align();
                 _drum.Start();
             }
             _label.text = _current = formatted;
+        }
+
+        private void OnLayout(GeometryChangedEvent evt)
+        {
+            if (_progress < 1)
+            {
+                Align();
+            }
+        }
+
+        private void Align()
+        {
+            var rect = _label.contentRect;
+            var parent = _label.parent.resolvedStyle;
+            _outgoing.style.left = _label.layout.x + rect.x - parent.borderLeftWidth;
+            _outgoing.style.top = _label.layout.y + rect.y - parent.borderTopWidth;
+            _outgoing.style.width = rect.width;
+            _outgoing.style.height = rect.height;
         }
 
         private void Render(float progress)
@@ -114,7 +140,7 @@ namespace Shared.Odometer
                 {
                     if (outgoing)
                     {
-                        glyph.SetTints(Color.clear, Color.clear);
+                        Hide(glyph);
                     }
                     continue;
                 }
@@ -134,6 +160,18 @@ namespace Shared.Odometer
                     vertex.tint.a = (byte)(vertex.tint.a * pose.Opacity);
                     vertices[i] = vertex;
                 }
+            }
+        }
+
+        private static void Hide(TextElement.Glyph glyph)
+        {
+            glyph.SetTints(Color.clear, Color.clear);
+            var vertices = glyph.vertices;
+            for (var i = 0; i < vertices.Length; i++)
+            {
+                var vertex = vertices[i];
+                vertex.tint.a = 0;
+                vertices[i] = vertex;
             }
         }
 

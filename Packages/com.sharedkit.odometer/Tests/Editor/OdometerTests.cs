@@ -1,5 +1,6 @@
 using System.Collections;
 using NUnit.Framework;
+using TMPro;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UIElements;
@@ -9,10 +10,57 @@ namespace Shared.Odometer.Tests
     public class OdometerTests
     {
         [UnityTest]
+        public IEnumerator InactiveTextSnapsThenRollsTheNextChange()
+        {
+            yield return new EnterPlayMode();
+            var canvas = new GameObject("Canvas", typeof(Canvas));
+            try
+            {
+                canvas.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+                var child = new GameObject("Counter", typeof(RectTransform));
+                child.transform.SetParent(canvas.transform, false);
+                var text = child.AddComponent<TextMeshProUGUI>();
+                text.enabled = false;
+                var counter = child.AddComponent<RollingCounter>();
+                counter.SetThousands(5);
+                counter.SetThousands(10);
+                yield return null;
+                text.enabled = true;
+                yield return null;
+                Assert.AreEqual("10", text.text);
+                counter.SetThousands(9);
+                var rolled = false;
+                var deadline = Time.realtimeSinceStartup + 3;
+                while (Time.realtimeSinceStartup < deadline)
+                {
+                    yield return null;
+                    if (text.text != "9" || text.textInfo.characterCount != 1)
+                    {
+                        continue;
+                    }
+                    var alpha = text.textInfo.meshInfo[0].colors32[0].a;
+                    if (alpha == 255 && rolled)
+                    {
+                        break;
+                    }
+                    rolled |= alpha < 255;
+                }
+                Assert.IsTrue(rolled);
+                Assert.AreEqual(255, text.textInfo.meshInfo[0].colors32[0].a);
+            }
+            finally
+            {
+                Object.Destroy(canvas);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator LivePanelReversesIconsAndSettlesRapidUpdates()
         {
             yield return new EnterPlayMode();
             var settings = ScriptableObject.CreateInstance<PanelSettings>();
+            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            settings.themeStyleSheet = theme;
             var gameObject = new GameObject("Odometer");
             try
             {
@@ -22,6 +70,9 @@ namespace Shared.Odometer.Tests
                 var first = new VisualElement();
                 var second = new VisualElement();
                 var label = new Label();
+                label.style.unityFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                label.style.unityTextAlign = TextAnchor.MiddleCenter;
+                label.style.fontSize = 20;
                 host.style.height = label.style.height = 32;
                 document.rootVisualElement.Add(host);
                 host.Add(first);
@@ -35,6 +86,24 @@ namespace Shared.Odometer.Tests
                 yield return null;
                 icons.Show(true);
                 digits.Show("10%");
+                Assert.AreEqual(0, label.childCount);
+                var previous = (Label)label.parent[2];
+                var punctuation = -1;
+                var number = -1;
+                previous.PostProcessTextVertices += glyphs =>
+                {
+                    foreach (var glyph in glyphs)
+                    {
+                        if (glyph.textRange.start == 1)
+                        {
+                            punctuation = glyph.vertices[0].tint.a;
+                        }
+                        else
+                        {
+                            number = glyph.vertices[0].tint.a;
+                        }
+                    }
+                };
                 var deadline = Time.realtimeSinceStartup + 3;
                 while (second.style.opacity.value < 0.2f && Time.realtimeSinceStartup < deadline)
                 {
@@ -46,7 +115,8 @@ namespace Shared.Odometer.Tests
                 Assert.AreEqual(height, second.style.scale.value.value.y, 0.001f);
                 digits.Show("11%");
                 Assert.AreEqual("11%", label.text);
-                var previous = (Label)label[0];
+                Assert.AreEqual(0, punctuation);
+                Assert.Greater(number, 0);
                 Assert.AreEqual("9%", previous.text);
                 Assert.AreEqual(DisplayStyle.Flex, previous.style.display.value);
                 while (previous.style.display.value == DisplayStyle.Flex && Time.realtimeSinceStartup < deadline)
@@ -60,6 +130,7 @@ namespace Shared.Odometer.Tests
             {
                 Object.Destroy(gameObject);
                 Object.Destroy(settings);
+                Object.Destroy(theme);
             }
         }
 

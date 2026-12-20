@@ -30,12 +30,18 @@ namespace Shared.Odometer
         protected void Awake()
         {
             Initialize();
+            _text.OnPreRenderText += PrepareMesh;
         }
 
         protected void Update()
         {
             if (!_active)
             {
+                return;
+            }
+            if (!_text.isActiveAndEnabled)
+            {
+                Finish();
                 return;
             }
 
@@ -57,7 +63,8 @@ namespace Shared.Odometer
             }
             if (_mesh != null)
             {
-                Roll();
+                Roll(_text.textInfo);
+                _text.UpdateVertexData(TMP_VertexDataUpdateFlags.Vertices | TMP_VertexDataUpdateFlags.Colors32);
             }
         }
 
@@ -66,6 +73,14 @@ namespace Shared.Odometer
             if (_active)
             {
                 Finish();
+            }
+        }
+
+        protected void OnDestroy()
+        {
+            if (_text != null)
+            {
+                _text.OnPreRenderText -= PrepareMesh;
             }
         }
 
@@ -81,7 +96,7 @@ namespace Shared.Odometer
                 _velocity = 0;
             }
             _target = value;
-            if (!_hasValue || !isActiveAndEnabled)
+            if (!_hasValue || !isActiveAndEnabled || !_text.isActiveAndEnabled)
             {
                 _hasValue = true;
                 Finish();
@@ -127,10 +142,17 @@ namespace Shared.Odometer
         private void Write()
         {
             var length = CounterFormat.Write(_displayed, _buffer, _useThousandsSeparator, _prefix);
+            _mesh = null;
             _text.SetCharArray(_buffer, 0, _prefix + length);
-            if (_text.isActiveAndEnabled)
+        }
+
+        private void PrepareMesh(TMP_TextInfo info)
+        {
+            // TMP uploads this mesh itself. Only upload directly between text rebuilds.
+            if (_active)
             {
-                _text.ForceMeshUpdate();
+                _mesh = info.CopyMeshInfoVertexData();
+                Roll(info);
             }
         }
 
@@ -141,7 +163,11 @@ namespace Shared.Odometer
             var b = Math.Abs((long)_displayed);
             for (var i = 0; i < _progress.Length; i++)
             {
-                if (a % 10 != b % 10 && _progress[i] >= 1)
+                if (i > 0 && a == 0)
+                {
+                    _progress[i] = 1;
+                }
+                else if (a % 10 != b % 10 && _progress[i] >= 1)
                 {
                     _progress[i] = 0;
                 }
@@ -150,7 +176,6 @@ namespace Shared.Odometer
             }
             _displayed = next;
             Write();
-            _mesh = _text.textInfo.CopyMeshInfoVertexData();
         }
 
         private bool Advance(float delta)
@@ -166,9 +191,8 @@ namespace Shared.Odometer
             return moving;
         }
 
-        private void Roll()
+        private void Roll(TMP_TextInfo info)
         {
-            var info = _text.textInfo;
             var height = info.lineCount > 0 ? info.lineInfo[0].lineHeight : _text.fontSize;
             var place = 0;
             for (var i = info.characterCount - 1; i >= 0 && place < _progress.Length; i--)
@@ -192,7 +216,6 @@ namespace Shared.Odometer
                     destination.colors32[v].a = (byte)(source.colors32[v].a * pose.Opacity);
                 }
             }
-            _text.UpdateVertexData(TMP_VertexDataUpdateFlags.Vertices | TMP_VertexDataUpdateFlags.Colors32);
         }
     }
 }
