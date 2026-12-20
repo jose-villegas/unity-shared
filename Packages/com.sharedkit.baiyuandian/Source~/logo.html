@@ -42,6 +42,7 @@ const SRC = {
   macaw_perched: [771, 1403], macaw_wing_far: [1673, 824], macaw_wing_near: [1431, 957], mango: [752, 910],
   right_column: [495, 1985], right_sign: [516, 1951], top_beam: [2034, 261], top_sign: [1694, 691],
   window_scene: [1483, 864], palm_left: [494, 819], palm_right: [491, 815], sun: [304, 304],
+  shirt_badge: [168, 126],
   pineapple: [591, 1005], bananas: [1089, 838], papaya: [1465, 716], coconut: [782, 920], passion_fruit: [1101, 906],
   guava: [1030, 879],
 };
@@ -229,6 +230,11 @@ const arm = { root: document.createElementNS(NS, "g") };
 arm.root.setAttribute("transform", `translate(${CAPY_X} ${CAPY_Y}) scale(${capyScale})`);
 capyGroup.appendChild(arm.root);
 const capyP = piece("capybara_body", CAPY_X, CAPY_Y, CAPY_W, { parent: capyGroup });
+// The badge on its shirt is a piece of its own, cut from the body's picture at 249,717: it hangs from its clip and
+// swings as the arm goes up, dying away before the smiley on it winks. The times are after T.arm.
+const BADGE = { x: 249, y: 717, clip: [87 / 168, 11 / 126], start: 150, swing: 950, deg: 14 };
+const badgeP = piece("shirt_badge", CAPY_X + BADGE.x * capyScale, CAPY_Y + BADGE.y * capyScale,
+  SRC.shirt_badge[0] * capyScale, { parent: capyGroup, pivot: BADGE.clip });
 // The glasses catch the light once the tag is up to show: a glint runs once round each frame, the near lens and then
 // the far one past the bridge. The rims are the middle of each frame's outline, in the body's own pixels; the times
 // are after T.arm.
@@ -258,6 +264,35 @@ const glareRims = GLARE.rims.map(rim => {
   };
   return { ...rim, glow: stroke(GLARE.glow, { filter: "url(#glareBlur)" }), line: stroke(GLARE.width) };
 });
+// The badge wears a smiley, which winks once the tag's 100 has its underlines: one eye shuts to an arc, the
+// smile lifts on that side and the face grows a little, and it is back as it was before the end. In the body's own
+// pixels, about the middle of the badge's card; the times are after T.arm.
+const SMILEY = {
+  x: 336, y: 785, ink: "#3a0e02", eye: { dx: 20, dy: -11, rx: 6.5, ry: 9 }, mouth: { dx: 33, dy: 3, drop: 32, width: 8 },
+  start: 1100, shut: 60, hold: 190, open: 80, lift: 2, grow: 0.12,
+};
+const smiley = (() => {
+  const { x, y, ink, eye, mouth } = SMILEY;
+  const face = svgEl("g", {}, svgEl("g", { transform: `${glareRoot.getAttribute("transform")} translate(${x} ${y})` },
+    badgeP.el));
+  const eyeAt = dx => svgEl("ellipse", { cx: dx, cy: eye.dy, rx: eye.rx, ry: eye.ry, fill: ink }, face);
+  const line = { fill: "none", stroke: ink, "stroke-linecap": "round" };
+  eyeAt(-eye.dx);
+  return { face, eye: eyeAt(eye.dx),
+    wink: svgEl("path", { ...line, "stroke-width": 6, opacity: 0,
+      d: `M${eye.dx - 8} ${eye.dy}Q${eye.dx} ${eye.dy - 12} ${eye.dx + 8} ${eye.dy}` }, face),
+    mouth: svgEl("path", { ...line, "stroke-width": mouth.width }, face) };
+})();
+// wink: how far into it the face is, 0 to 1.
+function poseSmiley(wink) {
+  const { eye, mouth, lift, grow } = SMILEY;
+  smiley.face.setAttribute("transform", `scale(${1 + grow * wink})`);
+  smiley.eye.setAttribute("ry", eye.ry * (1 - wink));
+  smiley.eye.setAttribute("opacity", wink < 0.7 ? 1 : 0);
+  smiley.wink.setAttribute("opacity", wink < 0.7 ? 0 : 1);
+  smiley.mouth.setAttribute("d",
+    `M${-mouth.dx} ${mouth.dy}Q0 ${mouth.dy + mouth.drop} ${mouth.dx} ${mouth.dy - lift * wink}`);
+}
 const ARM = {
   shoulder: [575, 730], upper: 190, forearm: 270, shoulderR: 90, elbowR: 104, wristR: 83, outline: 16,
   // The bend, in degrees clockwise from pointing right: the upper arm down, the forearm out and up.
@@ -290,6 +325,34 @@ arm.hand.setAttribute("href", href("capybara_hand"));
 arm.hand.setAttribute("width", SRC.capybara_hand[0]);
 arm.hand.setAttribute("height", SRC.capybara_hand[1]);
 arm.root.appendChild(arm.hand);
+// The tag's 100 is underlined twice, as the 100 emoji is: once the tag is up, two strokes are swiped on under it, left
+// to right, the lower one shorter. They are in the hand art's pixels, turned to the tag's own axes (tilt): each runs
+// from one x to the other, its ends at y and its middle bowed up by bow, width across at its thickest; the times are
+// after T.arm.
+const UNDERLINE = {
+  tilt: -39.5, colour: "#d81e10",
+  strokes: [{ x: [-112, 250], y: 692, bow: 22, width: 31, start: 750, sweep: 200 },
+    { x: [-52, 196], y: 729, bow: 14, width: 25, start: 910, sweep: 160 }],
+};
+arm.marks = svgEl("g", {}, arm.root);
+const underlines = UNDERLINE.strokes.map(s => ({ ...s,
+  el: svgEl("path", { fill: UNDERLINE.colour, transform: `rotate(${UNDERLINE.tilt})` }, arm.marks) }));
+// The stroke as far as it has been drawn (0 to 1): a marker's, blunt where it starts and thinning to where it ends.
+function underlinePath({ x: [x0, x1], y, bow, width }, drawn) {
+  if (drawn <= 0) {
+    return "";
+  }
+  const steps = 24, upper = [], lower = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = drawn * i / steps;
+    const half = width / 2 * Math.min(1, Math.sqrt(u / 0.06 + 0.15)) * (1 - 0.55 * u * u);
+    const x = lerp(x0, x1, u), mid = y - bow * 4 * u * (1 - u);
+    upper.push(`${x} ${mid - half}`);
+    lower.unshift(`${x} ${mid + half}`);
+  }
+  const tip = width / 2 * (1 - 0.55 * drawn * drawn), butt = width / 2 * Math.sqrt(0.15);
+  return `M${upper.join("L")}A${tip} ${tip} 0 0 1 ${lower.join("L")}A${butt} ${butt} 0 0 1 ${upper[0]}Z`;
+}
 // The sleeve's end, in front of the cuff: the hand art was cut straight across at the cuff, and the sleeve's opening
 // curves round the wrist, so its rim is drawn over that cut, curving in, with the cuff filled in up to it. The cuff's
 // colours run across it as the art's do: cream, then its shaded side.
@@ -348,6 +411,7 @@ function poseArm(turn, wrist = 0) {
   const [ax, ay] = ARM.handAttach;
   arm.hand.setAttribute("transform", `translate(${w[0]} ${w[1]}) rotate(${fd - ARM.handAxis + wrist}) ` +
     `scale(${ARM.handScale}) translate(${-ax} ${-ay})`);
+  arm.marks.setAttribute("transform", arm.hand.getAttribute("transform"));
 }
 const mangoL = piece("mango", 522, 556, 78);
 const mangoR = piece("mango", 1082, 560, 72);
@@ -801,6 +865,60 @@ function renderSunPath(t) {
   }
 }
 
+// A few birds far off over the sea, each a black V: they rise off the horizon in a curve, climb across the sun as it
+// comes down and level out in the open sky between the characters and the price tag. They are behind the palms, and stand
+// in front of the light as the shapes round the window do, so they break the glow and the shafts. They are too thin to do
+// that by themselves once the light is blurred: for the shafts they are drawn `shadow` wider, and the haze laid over
+// them is cut by `cut`, so they stay black even across the sun.
+// Frame units and ms: the leader flies `path` (a bezier) from T.scene to T.end, growing by `size` as they come nearer.
+// Each bird follows it `lag` behind and about `side` to its right, wandering by `wander`. Its wings are `half` long; it
+// beats them once in `beat`, in bursts with a glide between, one of each in `rest`.
+const FLOCK = {
+  path: [[806, 446], [872, 456], [900, 330], [992, 365]], size: [0.65, 1.1], wander: 3.5,
+  thick: 4.6, shadow: 7, cut: 0.85,
+  birds: [{ lag: 0, side: 0, half: 17, beat: 400, rest: 1500 },
+    { lag: 523, side: 1, half: 14.5, beat: 350, rest: 1250 },
+    { lag: 195, side: 34, half: 14, beat: 375, rest: 1700 },
+    { lag: 900, side: -22, half: 12, beat: 330, rest: 1400 },
+    { lag: 900, side: 8, half: 12, beat: 345, rest: 1150 }],
+};
+const flockGroup = group(sceneP.el);
+sceneP.el.insertBefore(flockGroup, palmL.el);
+const flock = FLOCK.birds.map((b, i) => ({ ...b, phase: hash(i + 199) * 2 * Math.PI,
+  el: svgEl("path", { fill: "#000" }, flockGroup) }));
+// Where the path is at u; past its end it runs straight on, as the page keeps going after the intro.
+function flockAt(u) {
+  const p = bezier(...FLOCK.path, Math.min(u, 1)), [, , c, d] = FLOCK.path;
+  return u <= 1 ? p : p.map((v, i) => v + 3 * (d[i] - c[i]) * (u - 1));
+}
+function renderFlock(t) {
+  const rad = Math.PI / 180, h = FLOCK.thick / 2;
+  for (const b of flock) {
+    const u = (t - b.lag - T.scene) / (T.end - T.scene);
+    const [x, y] = flockAt(u), [x2, y2] = flockAt(u + 0.02);
+    const size = lerp(...FLOCK.size, clamp01(u));
+    // 1 as it beats its wings, 0 as it glides: it sinks a little through each glide and climbs again on the beats.
+    const turn = 2 * Math.PI * t / b.rest + b.phase;
+    const effort = clamp01(0.62 + 0.95 * Math.sin(turn));
+    // The outer half of the wing trails the inner, so the stroke runs out along it; angles up from level.
+    const stroke = 2 * Math.PI * t / b.beat + b.phase;
+    const inner = lerp(20, 16 + 34 * Math.sin(stroke), effort) * rad;
+    const outer = lerp(2, 6 + 46 * Math.sin(stroke - 0.9), effort) * rad;
+    const elbow = [0.5 * b.half * Math.cos(inner), -0.5 * b.half * Math.sin(inner)];
+    const tip = [elbow[0] + 0.55 * b.half * Math.cos(outer), elbow[1] - 0.55 * b.half * Math.sin(outer)];
+    const wing = s => `M0 ${-h}Q${s * elbow[0]} ${elbow[1] * 1.3 - h} ${s * tip[0]} ${tip[1]}` +
+      `Q${s * elbow[0]} ${elbow[1] * 1.3 + h * 1.4} 0 ${h * 1.3}Z`;
+    b.el.setAttribute("d", wing(-1) + wing(1));
+    // It leans into its climb and rolls a little from side to side.
+    const way = Math.atan2(y2 - y, x2 - x), side = b.side * size;
+    const roll = way / rad * 0.35 + 11 * Math.sin(t / 310 + b.phase * 2);
+    const dx = -Math.sin(way) * side + FLOCK.wander * Math.sin(t / 390 + b.phase);
+    const dy = Math.cos(way) * side + FLOCK.wander * Math.sin(t / 290 + b.phase * 1.7) + 4 * Math.cos(turn) +
+      1.8 * effort * Math.sin(stroke);
+    b.el.setAttribute("transform", `translate(${x + dx} ${y + dy}) rotate(${roll}) scale(${size})`);
+  }
+}
+
 // The light: the sun, its path and the glints are drawn again on a canvas over the logo, with everything standing in front of the view (the palms, the characters, the shopkeeper and his
 // tag, the storefront, the macaw) cut out of it in black, as each stands this frame. Halved and halved again (a mip
 // chain) and laid back up, it glows round the glints and the sun; smeared out from the sun, it makes shafts in the air
@@ -825,7 +943,7 @@ function canvas(w, h) {
   c.height = Math.max(1, Math.round(h));
   return c;
 }
-let lightSrc, mips, shaftSrc, shaftSrcCtx, shafts, maskSharp, mask;
+let lightSrc, mips, shaftSrc, shaftSrcCtx, shafts, maskSharp, mask, flockCut;
 // The light's canvases, sized to the page as it is laid out now; again whenever the page changes size.
 function layoutLight() {
   const box = document.getElementById("frame").getBoundingClientRect();
@@ -843,6 +961,7 @@ function layoutLight() {
   shafts = new Float32Array(shaftSrc.width * shaftSrc.height * 3);
   maskSharp = canvas(lightOut.width, lightOut.height);
   mask = canvas(lightOut.width, lightOut.height);
+  flockCut = canvas(lightOut.width, lightOut.height);
 }
 layoutLight();
 addEventListener("resize", layoutLight);
@@ -948,7 +1067,51 @@ function drawLight(ctx, k, withGlints) {
   }
   ctx.restore();
   // Whatever stands in front puts the light out where it stands.
+  drawFlock(ctx, toCanvas, withGlints ? 0 : FLOCK.shadow);
   drawShapes(ctx, toCanvas);
+}
+
+// The birds in black, through toCanvas, `wider` than they are.
+function drawFlock(ctx, toCanvas, wider) {
+  const toFrame = svgRoot.getScreenCTM().inverse();
+  ctx.fillStyle = ctx.strokeStyle = "black";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = wider;
+  for (const b of flock) {
+    const shape = new Path2D(b.el.getAttribute("d"));
+    ctx.globalAlpha = opacityOf(b.el);
+    ctx.setTransform(toCanvas.multiply(toFrame.multiply(b.el.getScreenCTM())));
+    ctx.fill(shape);
+    if (wider > 0) {
+      ctx.stroke(shape);
+    }
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+}
+
+// The haze is laid over everything, so it is cut where a bird shows: in the window, with nothing standing before it.
+function cutFlock(out) {
+  const k = lightOut.width / LIGHT.w;
+  const toOut = new DOMMatrix([k, 0, 0, k, -LIGHT.x * k, -LIGHT.y * k]);
+  const ctx = flockCut.getContext("2d");
+  ctx.clearRect(0, 0, flockCut.width, flockCut.height);
+  const clip = document.getElementById("windowClip").firstElementChild;
+  ctx.save();
+  ctx.setTransform(toOut);
+  ctx.beginPath();
+  ctx.rect(+clip.getAttribute("x"), +clip.getAttribute("y"), +clip.getAttribute("width"), +clip.getAttribute("height"));
+  ctx.clip();
+  drawFlock(ctx, toOut, 0);
+  ctx.restore();
+  ctx.globalCompositeOperation = "destination-out";
+  drawShapes(ctx, toOut);
+  ctx.globalCompositeOperation = "source-over";
+  out.globalCompositeOperation = "destination-out";
+  out.globalAlpha = FLOCK.cut;
+  out.drawImage(flockCut, 0, 0);
+  out.globalAlpha = 1;
+  out.globalCompositeOperation = "source-over";
 }
 
 // Every shape standing in front of the view, in black, as it stands this frame, through toCanvas.
@@ -1074,6 +1237,7 @@ function renderLight() {
     }
   }
   out.putImageData(image, 0, 0);
+  cutFlock(out);
 }
 
 function render(t) {
@@ -1092,6 +1256,14 @@ function render(t) {
     const lift = spring(seg(t, T.arm + 200, T.arm + 1000), 1.4, 4.5);
     const wrist = -ring(seg(t, T.arm + 180, T.arm + 1300), 1.6, 4) * 16 + dip * 1.2 * (1 - clamp01(lift));
     poseArm(lerp(ARM.rest + dip, ARM.raised, lift), wrist);
+    for (const line of underlines) {
+      const from = T.arm + line.start;
+      line.el.setAttribute("d", underlinePath(line, easeOut(seg(t, from, from + line.sweep))));
+    }
+    const swing = seg(t, T.arm + BADGE.start, T.arm + BADGE.start + BADGE.swing);
+    setT(badgeP, { rot: ring(swing, 2, 3.5) * BADGE.deg });
+    const winkAt = T.arm + SMILEY.start, openAt = winkAt + SMILEY.shut + SMILEY.hold;
+    poseSmiley(easeInOut(seg(t, winkAt, winkAt + SMILEY.shut)) - easeInOut(seg(t, openAt, openAt + SMILEY.open)));
     for (const rim of glareRims) {
       const g = seg(t, T.arm + GLARE.start + rim.delay, T.arm + GLARE.start + rim.delay + GLARE.sweep);
       const shine = Math.sin(Math.PI * g);
@@ -1285,6 +1457,7 @@ function frame(now) {
     render(Math.min(now - start, T.end));
     renderWater(now - start);
     renderSunPath(now - start);
+    renderFlock(now - start);
     renderLight();
   }
   requestAnimationFrame(frame);
@@ -1292,11 +1465,12 @@ function frame(now) {
 render(0);
 renderWater(0);
 renderSunPath(0);
+renderFlock(0);
 renderLight();
 requestAnimationFrame(frame);
 document.getElementById("replay").onclick = () => { seekMode = false; start = performance.now(); };
 // For checking frames: at(ms) freezes the animation at that time.
-window.at = ms => { seekMode = true; render(Math.min(ms, T.end)); renderWater(ms); renderSunPath(ms); renderLight(); return ms; };
+window.at = ms => { seekMode = true; render(Math.min(ms, T.end)); renderWater(ms); renderSunPath(ms); renderFlock(ms); renderLight(); return ms; };
 // For the intro package's bake.js: the page at the video's width, without its Replay button, held at each frame.
 window.bake = {
   prepare(width) {
