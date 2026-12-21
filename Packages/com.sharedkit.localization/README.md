@@ -48,7 +48,8 @@ A game's text in many languages, from one plain-text table per language.
   Chinese one. It renders a language's characters into the atlases when the language is first used and logs any its
   fonts lack. `IScriptFonts.FontOf` names a language in its own script's font, for a language list.
 - **A language list.** `CarouselSnap` settles a vertical `ScrollRect` with a row across the middle once a drag lets
-  go, and `Centre(row)` opens it with the current language there.
+  go, and `Centre(row)` opens it with the current language there. `ScrollViewCarousel` does the same for a UI
+  Toolkit `ScrollView` (below). Both use the sums in `CarouselMath`.
 - **Checking the tables.** `StringTableAudit.Problems(set)` lists every mistake in a game's shipped tables: a key
   given twice or a line without one, an unknown plural rule, an inherited table that doesn't exist, a source key
   missing from a table, a key only a translation has, a counted key without every form its rule reads, and a
@@ -59,11 +60,44 @@ A game's text in many languages, from one plain-text table per language.
 TextMesh Pro doesn't shape Arabic, Hebrew, Hindi or Thai, nor lay text out right to left, so those languages need
 more than a table.
 
+## A carousel in UI Toolkit
+
+`new ScrollViewCarousel(scroll)` makes a `ScrollView` a carousel. Create it when the view is built and dispose it
+when the view goes.
+
+- **Rows.** `SetEntries(elements)` replaces the scroll's content with the entries in grid rows
+  (`carousel-row`) of equal cells (`carousel-cell`), each entry stretched across its cell. A row holds as many as
+  the widest entry fits: a text element's text, padding, border and margins, or any entry's min-width and margins if
+  wider. An entry built of several elements isn't measured by the text inside it: give it a min-width, or set
+  `EntryWidth` for every entry. `MostColumns` caps the count. The rows regroup when the list's width changes,
+  keeping the centred or focused entry across the middle, or else the row that was there. Call `Relayout()` after
+  an entry's text or font changes.
+- **Opening.** `Centre(entry)` puts the entry's row across the middle, or rests the list on an end for a row near
+  it. Before the list is laid out, it does so once it is.
+- **Moving.** Once a drag or fling slows below `settleSpeed`, the nearest row eases to the middle in
+  `settleSeconds`; let go against either end, the list rests there. A tap leaves the list still. The first finger
+  down drives it, followed through the button or scroll that captures it; a drag past the scroll's threshold takes the
+  finger from the entry pressed, so lifting over it doesn't click it. Another finger meanwhile presses no entry and,
+  though the scroll drops its drag when any finger lifts, the carousel then follows the first finger itself. A wheel tick moves the list to its next resting offset (rows near an end share the end's),
+  counted from where an earlier tick is easing it. A wheel the list can't follow goes on to the scrolls around it, and
+  one over a scroll inside an entry that can still move goes to that scroll. A focused entry's row comes to the middle.
+- **The scroll.** The carousel puts the scroll in vertical mode, hides the scrollers, clamps touch scrolling, takes
+  the vertical wheel and coasts a fling itself, as `ScrollRect` does at `decelerationRate`, so the scroll's own
+  inertia is off. `Dispose()` gives each setting back. A mouse drags no `ScrollView`; on a desktop the wheel and
+  focus move the list. Touch and pen are followed on screen-space panels; on a world-space panel, or with tracked
+  (XR) pointers, dragging is the scroll's own.
+
+```csharp
+carousel = new ScrollViewCarousel(panel.Q<ScrollView>("languages"));
+carousel.SetEntries(buttons);
+carousel.Centre(chosen);
+```
+
 ## Assemblies
 
 | Assembly | Holds |
 |---|---|
-| `Shared.Localization` | everything above; needs TextMesh Pro and uGUI (`com.unity.ugui`) |
+| `Shared.Localization` | everything above; needs TextMesh Pro, uGUI (`com.unity.ugui`) and UI Toolkit |
 | `Shared.Localization.Tests` | EditMode tests |
 
 ## Wiring it in a game
