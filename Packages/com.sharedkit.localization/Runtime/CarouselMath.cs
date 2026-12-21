@@ -22,11 +22,20 @@ namespace Shared.Localization
         /// <summary>The row whose centre is nearest the given middle; -1 when there are none. Ties go to the first.</summary>
         public static int Nearest(IReadOnlyList<float> rowCentres, float middle)
         {
+            return Nearest(rowCentres, -1f, middle, 0f);
+        }
+
+        /// <summary>
+        /// The row nearest the viewport's middle with centres measured along <paramref name="direction"/>: down for
+        /// -1, up from a uGUI pivot for 1. Summed in 0.1.0's order, so a near tie resolves as it did.
+        /// </summary>
+        internal static int Nearest(IReadOnlyList<float> rowCentres, float direction, float offset, float halfViewport)
+        {
             var nearest = -1;
             var nearestDistance = float.MaxValue;
             for (var i = 0; i < rowCentres.Count; i++)
             {
-                var distance = Mathf.Abs(rowCentres[i] - middle);
+                var distance = Mathf.Abs(direction * rowCentres[i] + offset + halfViewport);
                 if (distance < nearestDistance)
                 {
                     nearest = i;

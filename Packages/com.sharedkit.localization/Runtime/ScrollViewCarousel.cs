@@ -8,15 +8,15 @@ namespace Shared.Localization
     /// <summary>
     /// Makes a vertical UI Toolkit <see cref="ScrollView"/> a carousel, as <see cref="CarouselSnap"/> does a uGUI
     /// list. Its entries sit in grid rows of as many columns as the widest entry fits. Once a drag or fling slows,
-    /// the nearest row eases to the viewport's middle, or a row near either end rests the list on that end. A wheel
-    /// tick moves a row, and a focused entry's row eases to the middle. <see cref="Centre"/> opens it with an entry
-    /// there.
+    /// the nearest row eases to the viewport's middle; a list let go against either end rests there. A wheel tick
+    /// moves a row, and a focused entry's row eases to the middle. <see cref="Centre"/> opens it with an entry there.
     /// </summary>
     /// <remarks>
     /// The carousel owns the scroll's content: it groups the entries given to <see cref="SetEntries"/> into rows
     /// (<see cref="RowClass"/>) of equal cells (<see cref="CellClass"/>), stretching each entry across its cell. It
-    /// hides the scrollers, clamps touch scrolling and coasts a fling itself, so the scroll's own inertia is off until
-    /// <see cref="Dispose"/>. Create it with the view and dispose it with the view.
+    /// puts the scroll in vertical mode, hides the scrollers, clamps touch scrolling, takes the wheel and coasts a
+    /// fling itself, so the scroll's own inertia is off; <see cref="Dispose"/> gives every setting back. Create it
+    /// with the view and dispose it with the view.
     /// </remarks>
     public sealed class ScrollViewCarousel : IDisposable
     {
@@ -26,10 +26,15 @@ namespace Shared.Localization
         // As ScrollRect: how quickly the speed measured over a drag follows the finger, per second.
         private const float VelocityFollow = 10f;
 
+        // How close to an end, in panel units, counts as resting on it.
+        private const float EndTolerance = 0.5f;
+
         private readonly ScrollView scroll;
         private readonly float settleSpeed;
         private readonly float settleSeconds;
         private readonly float decelerationRate;
+        private readonly ScrollViewMode scrollMode;
+        private readonly ScrollView.TouchScrollBehavior touchScrollBehavior;
         private readonly float scrollDeceleration;
         private readonly ScrollerVisibility verticalScroller;
         private readonly ScrollerVisibility horizontalScroller;
@@ -40,17 +45,22 @@ namespace Shared.Localization
         private readonly IVisualElementScheduledItem ticker;
 
         private VisualElement root;
+        private VisualElement captor;
         private int columns = 1;
         private int mostColumns = int.MaxValue;
         private float entryWidth;
+        private float widest = -1f;
         private int pendingCentre = -1;
+        private int anchorEntry = -1;
+        private int wheelRow = -1;
+        private int pointerId = PointerId.invalidPointerId;
         private bool laidOut;
         private bool held;
         private bool moved;
+        private bool disposed;
         private float velocity;
         private float lastOffset;
         private double lastTime;
-        private int wheelDirection;
 
         /// <param name="scroll">The list; the carousel puts it in vertical mode.</param>
         /// <param name="settleSpeed">Below this speed, in panel units a second, a list let go of eases to its row.</param>
@@ -63,6 +73,8 @@ namespace Shared.Localization
             this.settleSpeed = settleSpeed;
             this.settleSeconds = settleSeconds;
             this.decelerationRate = decelerationRate;
+            scrollMode = scroll.mode;
+            touchScrollBehavior = scroll.touchScrollBehavior;
             scrollDeceleration = scroll.scrollDecelerationRate;
             verticalScroller = scroll.verticalScrollerVisibility;
             horizontalScroller = scroll.horizontalScrollerVisibility;
@@ -76,6 +88,8 @@ namespace Shared.Localization
             scroll.RegisterCallback<FocusInEvent>(OnFocusIn, TrickleDown.TrickleDown);
             scroll.RegisterCallback<AttachToPanelEvent>(OnAttach);
             scroll.RegisterCallback<DetachFromPanelEvent>(OnDetach);
+            // A button's capture bubbles here; the scroll's own drag captures here.
+            scroll.contentContainer.RegisterCallback<PointerCaptureEvent>(OnCapture);
             // After the scroll's own handlers, which update its scrollable range first.
             scroll.contentViewport.RegisterCallback<GeometryChangedEvent>(OnViewportGeometry);
             scroll.contentContainer.RegisterCallback<GeometryChangedEvent>(OnContentGeometry);
@@ -103,13 +117,14 @@ namespace Shared.Localization
             set
             {
                 mostColumns = Mathf.Max(1, value);
-                Relayout();
+                Refit();
             }
         }
 
         /// <summary>
-        /// The width a column needs, margins included. Zero or less measures the widest entry: its text, padding,
-        /// border and margins, or its min-width if that is wider.
+        /// The width a column needs, margins included. Zero or less measures the widest entry: a text element's
+        /// text, padding, border and margins, or any entry's min-width and margins if wider. An entry built of
+        /// several elements isn't measured by its text: give it a min-width, or set this.
         /// </summary>
         public float EntryWidth
         {
@@ -117,7 +132,7 @@ namespace Shared.Localization
             set
             {
                 entryWidth = value;
-                Relayout();
+                Refit();
             }
         }
 
@@ -127,15 +142,24 @@ namespace Shared.Localization
 
         private float ViewportHeight => scroll.contentViewport.layout.height;
 
+        private float MaxOffset => Mathf.Max(0f, scroll.contentContainer.layout.height - ViewportHeight);
+
         public void Dispose()
         {
-            ticker.Pause();
+            if (disposed)
+            {
+                return;
+            }
+
+            disposed = true;
+            Halt();
             Unlisten();
             scroll.UnregisterCallback<PointerDownEvent>(OnPointerDown, TrickleDown.TrickleDown);
             scroll.UnregisterCallback<WheelEvent>(OnWheel, TrickleDown.TrickleDown);
             scroll.UnregisterCallback<FocusInEvent>(OnFocusIn, TrickleDown.TrickleDown);
             scroll.UnregisterCallback<AttachToPanelEvent>(OnAttach);
             scroll.UnregisterCallback<DetachFromPanelEvent>(OnDetach);
+            scroll.contentContainer.UnregisterCallback<PointerCaptureEvent>(OnCapture);
             scroll.contentViewport.UnregisterCallback<GeometryChangedEvent>(OnViewportGeometry);
             scroll.contentContainer.UnregisterCallback<GeometryChangedEvent>(OnContentGeometry);
             foreach (var row in rows)
@@ -143,6 +167,8 @@ namespace Shared.Localization
                 row.UnregisterCallback<GeometryChangedEvent>(OnRowGeometry);
             }
 
+            scroll.mode = scrollMode;
+            scroll.touchScrollBehavior = touchScrollBehavior;
             scroll.scrollDecelerationRate = scrollDeceleration;
             scroll.verticalScrollerVisibility = verticalScroller;
             scroll.horizontalScrollerVisibility = horizontalScroller;
@@ -153,6 +179,8 @@ namespace Shared.Localization
         {
             Halt();
             pendingCentre = -1;
+            anchorEntry = -1;
+            widest = -1f;
             entries.Clear();
             entries.AddRange(list);
             Build();
@@ -160,7 +188,8 @@ namespace Shared.Localization
 
         /// <summary>
         /// Puts the entry's row across the middle at once, as the list opens with the chosen entry there; if the
-        /// list isn't laid out yet, as soon as it is.
+        /// list isn't laid out yet, as soon as it is. The entry stays across the middle as the rows regroup, until
+        /// the list is moved.
         /// </summary>
         public void Centre(int entry)
         {
@@ -170,7 +199,7 @@ namespace Shared.Localization
                 return;
             }
 
-            pendingCentre = Mathf.Clamp(entry, 0, entries.Count - 1);
+            pendingCentre = anchorEntry = Mathf.Clamp(entry, 0, entries.Count - 1);
             ApplyPending();
         }
 
@@ -183,12 +212,8 @@ namespace Shared.Localization
         /// <summary>Measures the entries again, as after their text or font changes, and regroups the rows to fit.</summary>
         public void Relayout()
         {
-            if (Regroup())
-            {
-                return;
-            }
-
-            ApplyPending();
+            widest = -1f;
+            Refit();
         }
 
         private void OnAttach(AttachToPanelEvent evt)
@@ -204,7 +229,8 @@ namespace Shared.Localization
 
         private void OnPointerDown(PointerDownEvent evt)
         {
-            if (!evt.isPrimary)
+            // One finger drives the list; a second one is left to the scroll.
+            if (!evt.isPrimary || held && evt.pointerId != pointerId)
             {
                 return;
             }
@@ -213,14 +239,30 @@ namespace Shared.Localization
             pendingCentre = -1;
             held = true;
             moved = false;
+            pointerId = evt.pointerId;
             lastOffset = Offset;
             lastTime = Time.unscaledTimeAsDouble;
             ticker.Resume();
         }
 
+        // A captured pointer's lift goes only to the element holding it, not through the panel's root. Listen as it
+        // trickles down there: the scroll stops its own drag's lift from going on.
+        private void OnCapture(PointerCaptureEvent evt)
+        {
+            if (!held || evt.pointerId != pointerId)
+            {
+                return;
+            }
+
+            DropCaptor();
+            captor = evt.target as VisualElement;
+            captor?.RegisterCallback<PointerUpEvent>(OnPointerUp, TrickleDown.TrickleDown);
+            captor?.RegisterCallback<PointerCancelEvent>(OnPointerCancel, TrickleDown.TrickleDown);
+        }
+
         private void OnPointerUp(PointerUpEvent evt)
         {
-            if (evt.isPrimary)
+            if (held && evt.pointerId == pointerId)
             {
                 LetGo();
             }
@@ -228,23 +270,32 @@ namespace Shared.Localization
 
         private void OnPointerCancel(PointerCancelEvent evt)
         {
-            LetGo();
+            if (held && evt.pointerId == pointerId)
+            {
+                LetGo();
+            }
         }
 
+        // A wheel tick moves a row from where the list is, or from the row an earlier tick is easing to.
         private void OnWheel(WheelEvent evt)
         {
-            if (held)
+            var delta = evt.delta;
+            if (held || !laidOut || rows.Count == 0 || evt.ctrlKey || evt.commandKey ||
+                Mathf.Abs(delta.y) <= Mathf.Abs(delta.x))
             {
                 return;
             }
 
-            // The scroll moves by the wheel after this; the list then settles a row on in the wheel's direction.
-            Halt();
+            evt.StopImmediatePropagation();
+            var from = wheelRow >= 0 && motion.Settling ? wheelRow : CurrentRow();
+            var perTick = WheelEvent.scrollDeltaPerTick > 0f ? WheelEvent.scrollDeltaPerTick : 1f;
+            var ticks = Mathf.Max(1, Mathf.RoundToInt(Mathf.Abs(delta.y) / perTick));
+            var to = Mathf.Clamp(from + ticks * Math.Sign(delta.y), 0, rows.Count - 1);
+            StopMotion();
             pendingCentre = -1;
-            wheelDirection = Math.Sign(evt.delta.y);
-            motion.Release();
-            lastTime = Time.unscaledTimeAsDouble;
-            ticker.Resume();
+            anchorEntry = -1;
+            wheelRow = to;
+            SettleTo(to);
         }
 
         private void OnFocusIn(FocusInEvent evt)
@@ -255,6 +306,7 @@ namespace Shared.Localization
                 return;
             }
 
+            anchorEntry = entry;
             if (!laidOut)
             {
                 pendingCentre = entry;
@@ -272,13 +324,24 @@ namespace Shared.Localization
                 return;
             }
 
-            // Keep the entry across the middle there as the viewport turns or opens.
-            if (pendingCentre < 0 && laidOut && !held && evt.oldRect.height > 0f)
+            // Keep the chosen entry, or the row across the middle, there as the viewport turns or opens; a settle
+            // on its way to the old layout's offset would miss.
+            if (!held)
             {
-                pendingCentre = MiddleEntry(evt.oldRect.height);
+                if (laidOut && pendingCentre < 0 && evt.oldRect.height > 0f)
+                {
+                    pendingCentre = KeptEntry(evt.oldRect.height);
+                }
+
+                StopMotion();
             }
 
-            Relayout();
+            if (!Mathf.Approximately(evt.oldRect.width, evt.newRect.width) && Regroup())
+            {
+                return;
+            }
+
+            ApplyPending();
         }
 
         private void OnContentGeometry(GeometryChangedEvent evt)
@@ -309,7 +372,7 @@ namespace Shared.Localization
         {
             Unlisten();
             root = panelRoot;
-            // On the panel's root, as a finger may lift outside the list.
+            // On the panel's root, as a finger nothing captured may lift outside the list.
             root.RegisterCallback<PointerUpEvent>(OnPointerUp, TrickleDown.TrickleDown);
             root.RegisterCallback<PointerCancelEvent>(OnPointerCancel, TrickleDown.TrickleDown);
         }
@@ -326,23 +389,45 @@ namespace Shared.Localization
             root = null;
         }
 
-        private void Halt()
+        private void DropCaptor()
         {
-            held = false;
-            velocity = 0f;
-            wheelDirection = 0;
-            motion.Stop();
-            ticker.Pause();
-        }
-
-        private void LetGo()
-        {
-            if (!held)
+            if (captor == null)
             {
                 return;
             }
 
+            captor.UnregisterCallback<PointerUpEvent>(OnPointerUp, TrickleDown.TrickleDown);
+            captor.UnregisterCallback<PointerCancelEvent>(OnPointerCancel, TrickleDown.TrickleDown);
+            captor = null;
+        }
+
+        // Stops the list moving on its own, leaving any finger on it.
+        private void StopMotion()
+        {
+            velocity = 0f;
+            wheelRow = -1;
+            motion.Stop();
+            if (!held)
+            {
+                ticker.Pause();
+            }
+        }
+
+        // Stops the list moving, and stops following a finger.
+        private void Halt()
+        {
             held = false;
+            pointerId = PointerId.invalidPointerId;
+            DropCaptor();
+            StopMotion();
+        }
+
+        private void LetGo()
+        {
+            Sample();
+            held = false;
+            pointerId = PointerId.invalidPointerId;
+            DropCaptor();
             if (!moved)
             {
                 // A tap: the list stays where it is.
@@ -350,55 +435,66 @@ namespace Shared.Localization
                 return;
             }
 
+            anchorEntry = -1;
             motion.Release();
         }
 
         private void Tick()
         {
-            var now = Time.unscaledTimeAsDouble;
-            var seconds = (float)(now - lastTime);
-            lastTime = now;
             if (held)
             {
-                Follow(seconds);
+                Sample();
                 return;
             }
 
+            var now = Time.unscaledTimeAsDouble;
+            var seconds = (float)(now - lastTime);
+            lastTime = now;
             if (motion.Settling)
             {
                 SetOffset(motion.Advance(seconds));
                 if (!motion.Settling)
                 {
-                    ticker.Pause();
+                    StopMotion();
                 }
 
                 return;
             }
 
             Coast(seconds);
-            if (motion.Slowed(velocity, settleSpeed))
+            if (!motion.Slowed(velocity, settleSpeed))
             {
-                velocity = 0f;
-                SettleTo(NearestRow(wheelDirection));
-                wheelDirection = 0;
-            }
-            else if (!motion.Released)
-            {
-                ticker.Pause();
-            }
-        }
+                if (!motion.Released)
+                {
+                    StopMotion();
+                }
 
-        // The scroll follows the finger itself; measure how fast, for the fling.
-        private void Follow(float seconds)
-        {
-            if (seconds <= 0f)
-            {
                 return;
             }
 
+            if (AtAnEnd())
+            {
+                // Let go against an end: it rests there, showing the first or last row whole.
+                StopMotion();
+                return;
+            }
+
+            SettleTo(NearestRow());
+        }
+
+        // The scroll follows the finger itself; note whether and how fast it moved, for the fling.
+        private void Sample()
+        {
+            var now = Time.unscaledTimeAsDouble;
+            var seconds = (float)(now - lastTime);
             var offset = Offset;
             moved |= !Mathf.Approximately(offset, lastOffset);
-            velocity = Mathf.Lerp(velocity, (offset - lastOffset) / seconds, seconds * VelocityFollow);
+            if (seconds > 0f)
+            {
+                velocity = Mathf.Lerp(velocity, (offset - lastOffset) / seconds, seconds * VelocityFollow);
+                lastTime = now;
+            }
+
             lastOffset = offset;
         }
 
@@ -449,6 +545,14 @@ namespace Shared.Localization
             }
         }
 
+        private void Refit()
+        {
+            if (!Regroup())
+            {
+                ApplyPending();
+            }
+        }
+
         private bool Regroup()
         {
             var next = MeasureColumns();
@@ -459,9 +563,10 @@ namespace Shared.Localization
 
             if (pendingCentre < 0 && laidOut && ViewportHeight > 0f)
             {
-                pendingCentre = MiddleEntry(ViewportHeight);
+                pendingCentre = KeptEntry(ViewportHeight);
             }
 
+            StopMotion();
             columns = next;
             Build();
             return true;
@@ -518,8 +623,8 @@ namespace Shared.Localization
                 return columns;
             }
 
-            var widest = entryWidth > 0f ? entryWidth : Widest();
-            if (!(widest > 0f))
+            var width = entryWidth > 0f ? entryWidth : Widest();
+            if (!(width > 0f))
             {
                 return columns;
             }
@@ -527,21 +632,36 @@ namespace Shared.Localization
             var content = scroll.contentContainer.resolvedStyle;
             var available = viewport - content.marginLeft - content.marginRight - content.paddingLeft -
                             content.paddingRight - content.borderLeftWidth - content.borderRightWidth;
-            return CarouselMath.Columns(available, widest, mostColumns);
+            return CarouselMath.Columns(available, width, mostColumns);
         }
 
+        // Measured once all the entries are on the panel, and kept until they or their text change.
         private float Widest()
         {
-            var widest = 0f;
-            foreach (var entry in entries)
+            if (widest > 0f)
             {
-                if (entry.panel != null)
-                {
-                    widest = Mathf.Max(widest, OuterWidth(entry));
-                }
+                return widest;
             }
 
-            return widest;
+            var measured = 0f;
+            var all = true;
+            foreach (var entry in entries)
+            {
+                if (entry.panel == null)
+                {
+                    all = false;
+                    continue;
+                }
+
+                measured = Mathf.Max(measured, OuterWidth(entry));
+            }
+
+            if (all)
+            {
+                widest = measured;
+            }
+
+            return measured;
         }
 
         private static float OuterWidth(VisualElement entry)
@@ -571,31 +691,49 @@ namespace Shared.Localization
             return -1;
         }
 
-        // The first entry of the row nearest the middle of a viewport this tall at the current offset.
-        private int MiddleEntry(float viewportHeight)
+        // The entry to keep across the middle through a change of layout: the one centred or focused, else the
+        // first of the row nearest the middle of a viewport this tall.
+        private int KeptEntry(float viewportHeight)
         {
+            if (anchorEntry >= 0)
+            {
+                return anchorEntry;
+            }
+
             var row = CarouselMath.Nearest(RowCentres(), Offset + viewportHeight * 0.5f);
             return row < 0 ? -1 : Mathf.Min(row * columns, entries.Count - 1);
         }
 
-        private int NearestRow(int direction)
+        // The row the list shows across its middle; resting on an end, the first or last row.
+        private int CurrentRow()
         {
-            var centres = RowCentres();
-            var middle = Offset + ViewportHeight * 0.5f;
-            var nearest = CarouselMath.Nearest(centres, middle);
-            if (direction == 0 || nearest < 0)
+            if (Offset <= EndTolerance)
             {
-                return nearest;
+                return 0;
             }
 
-            return CarouselMath.Nearest(centres, middle + direction * rows[nearest].layout.height * 0.5f);
+            return Offset >= MaxOffset - EndTolerance ? rows.Count - 1 : NearestRow();
+        }
+
+        private int NearestRow()
+        {
+            return CarouselMath.Nearest(RowCentres(), Offset + ViewportHeight * 0.5f);
+        }
+
+        private bool AtAnEnd()
+        {
+            return Offset <= EndTolerance || Offset >= MaxOffset - EndTolerance;
         }
 
         private float OffsetForRow(int row)
         {
-            var centres = RowCentres();
-            var centre = centres[Mathf.Clamp(row, 0, centres.Count - 1)];
-            return CarouselMath.OffsetFor(centre, ViewportHeight, scroll.contentContainer.layout.height);
+            return CarouselMath.OffsetFor(RowCentre(rows[Mathf.Clamp(row, 0, rows.Count - 1)]), ViewportHeight,
+                scroll.contentContainer.layout.height);
+        }
+
+        private static float RowCentre(VisualElement row)
+        {
+            return row.layout.y + row.layout.height * 0.5f;
         }
 
         // Each row's centre, down from the content's top.
@@ -604,7 +742,7 @@ namespace Shared.Localization
             rowCentres.Clear();
             foreach (var row in rows)
             {
-                rowCentres.Add(row.layout.y + row.layout.height * 0.5f);
+                rowCentres.Add(RowCentre(row));
             }
 
             return rowCentres;

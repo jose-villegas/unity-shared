@@ -35,6 +35,13 @@ namespace Shared.Localization.Tests
         }
 
         [Test]
+        public void CarouselSnap_Nearest_RoundsAsIn010()
+        {
+            // 0.1.0 summed centre + offset + half the viewport in that order; near a tie the order decides.
+            Assert.That(CarouselSnap.Nearest(new[] { -510.85f, -570.95f }, 465.9f, 150f), Is.EqualTo(0));
+        }
+
+        [Test]
         public void Nearest_IsTheRowClosestToTheMiddle_OrNone()
         {
             Assert.That(CarouselMath.Nearest(Centres, 30f), Is.EqualTo(0));

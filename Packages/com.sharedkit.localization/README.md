@@ -67,17 +67,21 @@ when the view goes.
 
 - **Rows.** `SetEntries(elements)` replaces the scroll's content with the entries in grid rows
   (`carousel-row`) of equal cells (`carousel-cell`), each entry stretched across its cell. A row holds as many as
-  the widest entry fits: its text, padding, border and margins, or its min-width if wider. Set `EntryWidth` to
-  give the width instead, and `MostColumns` to cap it. The rows regroup when the list's width changes, keeping the
-  entry across the middle there. Call `Relayout()` after an entry's text or font changes.
+  the widest entry fits: a text element's text, padding, border and margins, or any entry's min-width and margins if
+  wider. An entry built of several elements isn't measured by the text inside it: give it a min-width, or set
+  `EntryWidth` for every entry. `MostColumns` caps the count. The rows regroup when the list's width changes,
+  keeping the centred or focused entry across the middle, or else the row that was there. Call `Relayout()` after
+  an entry's text or font changes.
 - **Opening.** `Centre(entry)` puts the entry's row across the middle, or rests the list on an end for a row near
   it. Before the list is laid out, it does so once it is.
 - **Moving.** Once a drag or fling slows below `settleSpeed`, the nearest row eases to the middle in
-  `settleSeconds`. A tap leaves the list still. A wheel tick moves a row, and a focused entry's row comes to the
-  middle.
-- **The scroll.** The carousel hides the scrollers, clamps touch scrolling and coasts a fling itself, as
-  `ScrollRect` does at `decelerationRate`. The scroll's own inertia is off until `Dispose()`. A mouse drags no
-  `ScrollView`; on a desktop the wheel and focus move the list.
+  `settleSeconds`; let go against either end, the list rests there. A tap leaves the list still. The first finger
+  down drives it, followed through the button or scroll that captures it. A wheel tick moves one row, counted from
+  the row an earlier tick is easing to, and a focused entry's row comes to the middle.
+- **The scroll.** The carousel puts the scroll in vertical mode, hides the scrollers, clamps touch scrolling, takes
+  the vertical wheel and coasts a fling itself, as `ScrollRect` does at `decelerationRate`, so the scroll's own
+  inertia is off. `Dispose()` gives each setting back. A mouse drags no `ScrollView`; on a desktop the wheel and
+  focus move the list.
 
 ```csharp
 carousel = new ScrollViewCarousel(panel.Q<ScrollView>("languages"));

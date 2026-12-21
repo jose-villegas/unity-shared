@@ -109,8 +109,8 @@ namespace Shared.Localization
         /// <summary>The row whose centre is nearest the viewport's middle at this scroll; -1 when there are none.</summary>
         public static int Nearest(IReadOnlyList<float> rowCentres, float offset, float viewportHeight)
         {
-            // uGUI rows sit below the pivot, so their centres and the middle are negative.
-            return CarouselMath.Nearest(rowCentres, -(offset + viewportHeight * 0.5f));
+            // uGUI rows sit below the pivot, so their centres are negative.
+            return CarouselMath.Nearest(rowCentres, 1f, offset, viewportHeight * 0.5f);
         }
 
         /// <summary>The share of the way a settle has eased at this share of its time: fast, then slowing (cubic out).</summary>
