@@ -228,17 +228,7 @@ namespace Shared.Localization.Tests
         {
             yield return new EnterPlayMode();
             using var stage = new CarouselStage();
-            var inner = new ScrollView();
-            inner.style.height = 40f;
-            for (var line = 0; line < 10; line++)
-            {
-                var text = new VisualElement();
-                text.style.height = 20f;
-                text.style.flexShrink = 0f;
-                inner.Add(text);
-            }
-
-            stage.Items[0].Add(inner);
+            var inner = InnerScroll(stage.Items[0], 200f);
             yield return Frames();
 
             stage.Wheel(inner.contentViewport, 1f);
@@ -251,6 +241,22 @@ namespace Shared.Localization.Tests
             stage.Wheel(inner.contentViewport, 1f);
             yield return stage.Rest();
             Assert.That(stage.Offset, Is.EqualTo(15f).Within(Near), "at its end, the wheel moves the list a row");
+        }
+
+        [UnityTest]
+        public IEnumerator AWheelOverAnEntrysScrollWithNothingToScroll_MovesTheList()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new CarouselStage();
+            var inner = InnerScroll(stage.Items[8], 20f);
+            stage.Carousel.Centre(9);
+            yield return Frames();
+            Assert.That(stage.Offset, Is.EqualTo(75f).Within(Near));
+
+            stage.Wheel(inner.contentViewport, -1f);
+            yield return stage.Rest();
+
+            Assert.That(stage.Offset, Is.EqualTo(15f).Within(Near), "row 2 to row 1, one stop");
         }
 
         [UnityTest]

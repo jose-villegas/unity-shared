@@ -10,14 +10,17 @@ using Object = UnityEngine.Object;
 namespace Shared.Localization.Tests
 {
     /// <summary>
-    ///     A carousel on a runtime panel 800 by 600: a list 400 wide and 150 tall of 18 entries, each at least 90
-    ///     wide and 50 tall with 5 of margin all round, so 4 to a row, 5 rows 60 tall centred 30, 90, 150, 210 and
-    ///     270 down content 300 tall, the last row half full. A row across the middle is scrolled to 0, 15, 75, 135
-    ///     or 150.
+    ///     A carousel on a runtime panel 800 by 600 (400 by 300 at scale 2): a list 400 wide and 150 tall of 18
+    ///     entries, each at least 90 wide and 50 tall with 5 of margin all round, so 4 to a row, 5 rows 60 tall
+    ///     centred 30, 90, 150, 210 and 270 down content 300 tall, the last row half full. A row across the middle is
+    ///     scrolled to 0, 15, 75, 135 or 150.
     /// </summary>
     internal sealed class CarouselStage : IDisposable
     {
         internal const float Near = 0.5f;
+
+        /// <summary>The first finger's pointer.</summary>
+        internal static readonly int Finger = PointerId.touchPointerIdBase;
 
         private const string Theme = "Packages/com.sharedkit.localization/Tests/Editor/CarouselTestTheme.tss";
 
@@ -27,13 +30,13 @@ namespace Shared.Localization.Tests
         private bool disposed;
 
         internal CarouselStage(bool buttons = false, ScrollView scroll = null, float height = 150f,
-            ScrollView parent = null)
+            ScrollView parent = null, float scale = 1f)
         {
             screen = new RenderTexture(800, 600, 0);
             settings = ScriptableObject.CreateInstance<PanelSettings>();
             settings.themeStyleSheet = AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(Theme);
             settings.scaleMode = PanelScaleMode.ConstantPixelSize;
-            settings.scale = 1f;
+            settings.scale = scale;
             settings.targetTexture = screen;
             host = new GameObject("Carousel test");
             host.SetActive(false);
@@ -101,6 +104,19 @@ namespace Shared.Localization.Tests
             {
                 yield return null;
             }
+        }
+
+        /// <summary>A scroll 40 tall inside an entry, of content this tall.</summary>
+        internal static ScrollView InnerScroll(VisualElement entry, float content)
+        {
+            var inner = new ScrollView();
+            inner.style.height = 40f;
+            var text = new VisualElement();
+            text.style.height = content;
+            text.style.flexShrink = 0f;
+            inner.Add(text);
+            entry.Add(inner);
+            return inner;
         }
 
         internal IEnumerator Rest()

@@ -14,17 +14,24 @@ namespace Shared.Localization.Tests
     /// </summary>
     public class ScrollViewCarouselTouchTests
     {
+        // Beside the list, on nothing.
+        private static readonly Vector2 Elsewhere = new(600f, 500f);
+
         [UnityTest]
-        public IEnumerator ATapOnAnEntry_ClicksItOnce_AndLeavesTheList()
+        public IEnumerator ATapOnAnEntry_EvenOneThatWobblesLessThanADrag_ClicksItOnce_AndLeavesTheList(
+            [Values(0f, 5f)] float wobble)
         {
             yield return new EnterPlayMode();
             using var stage = new CarouselStage(buttons: true);
             yield return Frames();
             var at = stage.Items[5].worldBound.center;
+            var lift = at - new Vector2(0f, wobble);
 
             stage.Touch<PointerDownEvent>(at);
             yield return null;
-            stage.Touch<PointerUpEvent>(at, pressed: false);
+            stage.Touch<PointerMoveEvent>(lift);
+            yield return null;
+            stage.Touch<PointerUpEvent>(lift, pressed: false);
             yield return Frames();
 
             Assert.That(stage.Clicks[5], Is.EqualTo(1));
@@ -52,18 +59,82 @@ namespace Shared.Localization.Tests
         }
 
         [UnityTest]
-        public IEnumerator AnotherFingersCancelOutsideTheList_LeavesTheFirstDragging()
+        public IEnumerator ADragLiftedOverTheEntryItPressed_DoesNotClickIt(
+            [Values(20f, 60f)] float distance, [Values(1f, 2f)] float scale)
+        {
+            yield return new EnterPlayMode();
+            using var stage = new CarouselStage(buttons: true, scale: scale);
+            yield return Frames();
+            var at = stage.Items[5].worldBound.center;
+
+            yield return Swipe(stage, at, distance);
+            Assert.That(stage.Offset, Is.EqualTo(distance).Within(Near), "the scroll followed the finger");
+            Assert.That(stage.Items[5].HasPointerCapture(Finger), Is.False, "and took it from the entry");
+            yield return LiftOverEntry(stage, at, distance);
+            Assert.That(stage.Offset, Is.EqualTo(distance < 30f ? 15f : 75f).Within(Near), "the nearest row");
+        }
+
+        [UnityTest]
+        public IEnumerator AnotherFingerLiftingBeforeTheDragBegins_LeavesTheCarouselToFollow()
         {
             yield return new EnterPlayMode();
             using var stage = new CarouselStage(buttons: true);
             yield return Frames();
             var at = stage.Items[5].worldBound.center;
-            var elsewhere = new Vector2(600f, 500f);
+
+            stage.Touch<PointerDownEvent>(at);
+            yield return null;
+            stage.Touch<PointerMoveEvent>(at - new Vector2(0f, 5f));
+            yield return null;
+            // The scroll ends its drag on this lift, before it began.
+            stage.Touch<PointerDownEvent>(Elsewhere, finger: 1);
+            yield return null;
+            stage.Touch<PointerUpEvent>(Elsewhere, finger: 1, pressed: false);
+            yield return null;
+            yield return Swipe(stage, at, 60f, press: false);
+
+            Assert.That(stage.Offset, Is.EqualTo(60f).Within(Near), "the carousel followed the finger");
+            Assert.That(stage.Items[5].HasPointerCapture(Finger), Is.False, "and took it from the entry");
+            yield return LiftOverEntry(stage, at, 60f);
+            Assert.That(stage.Offset, Is.EqualTo(75f).Within(Near));
+        }
+
+        [UnityTest]
+        public IEnumerator DraggingAScrollInAnEntry_MovesItAndNotTheList()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new CarouselStage();
+            var inner = InnerScroll(stage.Items[0], 200f);
+            yield return Frames();
+            var at = inner.contentViewport.worldBound.center;
+
+            stage.Touch<PointerDownEvent>(at);
+            yield return null;
+            for (var moved = 10f; moved <= 30f; moved += 10f)
+            {
+                stage.Touch<PointerMoveEvent>(at - new Vector2(0f, moved));
+                yield return null;
+                Assert.That(stage.Offset, Is.Zero, $"the list stays put, {moved} up");
+            }
+
+            Assert.That(inner.scrollOffset.y, Is.GreaterThan(0f), "the entry's scroll moved");
+            stage.Touch<PointerUpEvent>(at - new Vector2(0f, 30f), pressed: false);
+            yield return stage.Rest();
+            Assert.That(stage.Offset, Is.Zero);
+        }
+
+        [UnityTest]
+        public IEnumerator AnotherFingersCancelOutsideTheList_LeavesTheFirstDragging()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new CarouselStage(buttons: true);
+            yield return Frames();
+            var at = stage.Items[6].worldBound.center;
 
             yield return Swipe(stage, at, 100f);
-            stage.Touch<PointerDownEvent>(elsewhere, finger: 1);
+            stage.Touch<PointerDownEvent>(Elsewhere, finger: 1);
             yield return null;
-            stage.Touch<PointerCancelEvent>(elsewhere, finger: 1, pressed: false);
+            stage.Touch<PointerCancelEvent>(Elsewhere, finger: 1, pressed: false);
             yield return new WaitForSecondsRealtime(0.3f);
 
             Assert.That(stage.Carousel.Moving, Is.True, "the first finger still holds the list");
@@ -118,11 +189,27 @@ namespace Shared.Localization.Tests
             Assert.That(stage.Offset, Is.EqualTo(75f).Within(Near));
         }
 
-        // A finger down on a point that moves up by the distance in 10-unit steps, one a frame, then holds still.
-        private static IEnumerator Swipe(CarouselStage stage, Vector2 at, float distance)
+        // Lifts the finger over the pressed entry, which moved up with it inside the list: no click, and it settles.
+        private static IEnumerator LiftOverEntry(CarouselStage stage, Vector2 pressedAt, float distance)
         {
-            stage.Touch<PointerDownEvent>(at);
-            yield return null;
+            var lift = stage.Items[5].worldBound.center;
+            Assert.That(lift.y, Is.EqualTo(pressedAt.y - distance).Within(Near), "the entry moved with the finger");
+            Assert.That(stage.Scroll.contentViewport.worldBound.Contains(lift), "and still shows");
+            stage.Touch<PointerUpEvent>(lift, pressed: false);
+            yield return stage.Rest();
+            Assert.That(stage.Clicks[5], Is.Zero, "lifting over it didn't click it");
+        }
+
+        // A finger down on a point (unless already down there) that moves up by the distance in 10-unit steps, one
+        // a frame, then holds still.
+        private static IEnumerator Swipe(CarouselStage stage, Vector2 at, float distance, bool press = true)
+        {
+            if (press)
+            {
+                stage.Touch<PointerDownEvent>(at);
+                yield return null;
+            }
+
             for (var moved = 10f; moved <= distance; moved += 10f)
             {
                 stage.Touch<PointerMoveEvent>(at - new Vector2(0f, moved));

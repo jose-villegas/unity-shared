@@ -66,6 +66,7 @@ namespace Shared.Localization
         private float pressOffset;
         private bool fingerDrags;
         private bool following;
+        private bool nativeDragLost;
         private bool laidOut;
         private bool held;
         private bool moved;
@@ -271,8 +272,10 @@ namespace Shared.Localization
             pointerId = evt.pointerId;
             pressAt = evt.position;
             pressOffset = Offset;
-            fingerDrags = evt.pointerType != UnityEngine.UIElements.PointerType.mouse;
+            fingerDrags = evt.pointerType == UnityEngine.UIElements.PointerType.touch ||
+                          evt.pointerType == UnityEngine.UIElements.PointerType.pen;
             following = false;
+            nativeDragLost = false;
             lastOffset = Offset;
             lastTime = Time.unscaledTimeAsDouble;
             ticker.Resume();
@@ -296,9 +299,10 @@ namespace Shared.Localization
             captor?.RegisterCallback(onPointerCancel, TrickleDown.TrickleDown);
         }
 
-        // The scroll drags itself after a finger, but stops for good when any finger lifts anywhere on the panel.
-        // Following the driving finger the same way (vertical travel, past the same 10-unit threshold, from where
-        // it pressed) sets the offset the scroll sets, and keeps the drag going without it. A mouse drags no scroll.
+        // The scroll drags itself after a finger, taking it from the entry pressed, but stops for good when any other
+        // finger lifts. Only then does the carousel follow the driving finger itself, as the scroll does (vertical
+        // travel past the same 10-unit threshold, from where it pressed), taking the finger from the entry if the
+        // scroll hadn't yet. Touch and pen on a screen-space panel; a mouse drags no scroll.
         private void OnPointerMove(PointerMoveEvent evt)
         {
             if (!held)
@@ -313,12 +317,21 @@ namespace Shared.Localization
             }
 
             var travel = evt.position.y - pressAt.y;
-            if (!fingerDrags || !following && travel * travel < DragThreshold * DragThreshold)
+            if (!nativeDragLost || !fingerDrags || !following && travel * travel < DragThreshold * DragThreshold)
             {
                 return;
             }
 
-            following = true;
+            if (!following)
+            {
+                following = true;
+                if (!scroll.contentContainer.HasPointerCapture(pointerId))
+                {
+                    // So the entry pressed doesn't click as the finger lifts over it.
+                    scroll.contentContainer.CapturePointer(pointerId);
+                }
+            }
+
             SetOffset(pressOffset - travel);
         }
 
@@ -333,10 +346,19 @@ namespace Shared.Localization
 
         private void OnPointerUp(PointerUpEvent evt)
         {
-            if (held && evt.pointerId == pointerId)
+            if (!held)
+            {
+                return;
+            }
+
+            if (evt.pointerId == pointerId)
             {
                 LetGo();
+                return;
             }
+
+            // The scroll ends its own drag on any finger's lift it sees at the panel's root, as this one.
+            nativeDragLost = true;
         }
 
         private void OnPointerCancel(PointerCancelEvent evt)
@@ -366,7 +388,13 @@ namespace Shared.Localization
             var to = from;
             for (var tick = Mathf.Max(1, Mathf.RoundToInt(Mathf.Abs(delta.y) / perTick)); tick > 0; tick--)
             {
-                to = NextStop(to, direction);
+                var next = NextStop(to, direction);
+                if (next == to)
+                {
+                    break;
+                }
+
+                to = next;
             }
 
             if (Mathf.Abs(to - from) < EndTolerance && !easing)
@@ -830,10 +858,11 @@ namespace Shared.Localization
                     continue;
                 }
 
+                // The range is negative when the inner scroll's content fits it.
                 var bar = inner.verticalScroller;
-                var room = deltaY > 0f
-                    ? inner.scrollOffset.y < Mathf.Max(bar.lowValue, bar.highValue) - EndTolerance
-                    : inner.scrollOffset.y > Mathf.Min(bar.lowValue, bar.highValue) + EndTolerance;
+                var room = bar.highValue - bar.lowValue > EndTolerance && (deltaY > 0f
+                    ? inner.scrollOffset.y < bar.highValue - EndTolerance
+                    : inner.scrollOffset.y > bar.lowValue + EndTolerance);
                 if (room || inner.nestedInteractionKind == ScrollView.NestedInteractionKind.StopScrolling)
                 {
                     return true;

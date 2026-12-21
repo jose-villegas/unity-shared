@@ -76,14 +76,16 @@ when the view goes.
   it. Before the list is laid out, it does so once it is.
 - **Moving.** Once a drag or fling slows below `settleSpeed`, the nearest row eases to the middle in
   `settleSeconds`; let go against either end, the list rests there. A tap leaves the list still. The first finger
-  down drives it, followed through the button or scroll that captures it; another finger meanwhile presses no entry
-  and doesn't end the drag. A wheel tick moves the list to its next resting offset (rows near an end share the end's),
+  down drives it, followed through the button or scroll that captures it; a drag past the scroll's threshold takes the
+  finger from the entry pressed, so lifting over it doesn't click it. Another finger meanwhile presses no entry and,
+  though the scroll drops its drag when any finger lifts, the carousel then follows the first finger itself. A wheel tick moves the list to its next resting offset (rows near an end share the end's),
   counted from where an earlier tick is easing it. A wheel the list can't follow goes on to the scrolls around it, and
   one over a scroll inside an entry that can still move goes to that scroll. A focused entry's row comes to the middle.
 - **The scroll.** The carousel puts the scroll in vertical mode, hides the scrollers, clamps touch scrolling, takes
   the vertical wheel and coasts a fling itself, as `ScrollRect` does at `decelerationRate`, so the scroll's own
   inertia is off. `Dispose()` gives each setting back. A mouse drags no `ScrollView`; on a desktop the wheel and
-  focus move the list.
+  focus move the list. Touch and pen are followed on screen-space panels; on a world-space panel, or with tracked
+  (XR) pointers, dragging is the scroll's own.
 
 ```csharp
 carousel = new ScrollViewCarousel(panel.Q<ScrollView>("languages"));
