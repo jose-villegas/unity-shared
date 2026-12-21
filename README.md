@@ -11,7 +11,7 @@ except `com.google.play.games`, Google's Apache 2.0 plugin, and the [Baiyuandian
 | [`com.sharedkit.haptics`](Packages/com.sharedkit.haptics/README.md) | Short vibrations for game events at the player's intensity: Android's haptic primitives, plain vibration where a phone lacks them, and the browser's on the web |
 | [`com.sharedkit.introvideo`](Packages/com.sharedkit.introvideo/README.md) | A video played once as the app opens, over the first screen while it loads, and a baker that renders an HTML animation to it |
 | [`com.sharedkit.leaderboards`](Packages/com.sharedkit.leaderboards/README.md) | World and country leaderboards over Google Play Games: scores kept until sent, a scoreboard's logic, and a script that makes the country boards |
-| [`com.sharedkit.localization`](Packages/com.sharedkit.localization/README.md) | Text in many languages from plain-text tables, with plurals, the device's language picked automatically, self-updating TextMesh Pro labels and fallback fonts for other scripts |
+| [`com.sharedkit.localization`](Packages/com.sharedkit.localization/README.md) | Text in many languages from plain-text tables, with plurals, the device's language picked automatically, self-updating TextMesh Pro labels, fallback fonts for other scripts and a snapping language list for uGUI and UI Toolkit |
 | [`com.sharedkit.odometer`](Packages/com.sharedkit.odometer/README.md) | Rolling digits and state icons for UI Toolkit and integer counters for TextMesh Pro |
 | [`com.sharedkit.sound`](Packages/com.sharedkit.sound/README.md) | One-shots with voice limits and priorities, loops that fade and carry on across scenes, a saved volume per group, and a tap for every UI Toolkit button |
 

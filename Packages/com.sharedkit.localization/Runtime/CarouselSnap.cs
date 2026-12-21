@@ -25,12 +25,7 @@ namespace Shared.Localization
         [SerializeField, FormerlySerializedAs("_settleSeconds")] private float settleSeconds = 0.2f;
 
         private readonly List<float> rowCentres = new();
-
-        private bool released;
-        private bool settling;
-        private float settleFrom;
-        private float settleTo;
-        private float settleElapsed;
+        private readonly CarouselMotion motion = new();
 
         private float ViewportHeight => scroll.viewport.rect.height;
 
@@ -44,18 +39,19 @@ namespace Shared.Localization
 
         private void LateUpdate()
         {
-            if (settling)
+            if (motion.Settling)
             {
-                Settle();
+                var position = scroll.content.anchoredPosition;
+                position.y = motion.Advance(Time.unscaledDeltaTime);
+                scroll.content.anchoredPosition = position;
                 return;
             }
 
-            if (!released || Mathf.Abs(scroll.velocity.y) > settleSpeed)
+            if (!motion.Slowed(scroll.velocity.y, settleSpeed))
             {
                 return;
             }
 
-            released = false;
             var centres = RowCentres();
             var nearest = Nearest(centres, scroll.content.anchoredPosition.y, ViewportHeight);
             if (nearest < 0)
@@ -64,34 +60,29 @@ namespace Shared.Localization
             }
 
             scroll.StopMovement();
-            settleFrom = scroll.content.anchoredPosition.y;
-            settleTo = OffsetFor(centres[nearest], ViewportHeight, scroll.content.rect.height);
-            settleElapsed = 0f;
-            settling = true;
+            motion.Begin(scroll.content.anchoredPosition.y,
+                OffsetFor(centres[nearest], ViewportHeight, scroll.content.rect.height), settleSeconds);
         }
 
         private void OnDisable()
         {
-            released = false;
-            settling = false;
+            motion.Stop();
         }
 
         public void OnBeginDrag(PointerEventData eventData)
         {
-            released = false;
-            settling = false;
+            motion.Stop();
         }
 
         public void OnEndDrag(PointerEventData eventData)
         {
-            released = true;
+            motion.Release();
         }
 
         /// <summary>Puts the row at once across the middle, as the list opens with the chosen row there.</summary>
         public void Centre(int row)
         {
-            settling = false;
-            released = false;
+            motion.Stop();
             LayoutRebuilder.ForceRebuildLayoutImmediate(scroll.content);
             var centres = RowCentres();
             if (centres.Count == 0)
@@ -112,45 +103,20 @@ namespace Shared.Localization
         /// </summary>
         public static float OffsetFor(float rowCentre, float viewportHeight, float contentHeight)
         {
-            return Mathf.Clamp(-rowCentre - viewportHeight * 0.5f, 0f, Mathf.Max(0f, contentHeight - viewportHeight));
+            return CarouselMath.OffsetFor(-rowCentre, viewportHeight, contentHeight);
         }
 
         /// <summary>The row whose centre is nearest the viewport's middle at this scroll; -1 when there are none.</summary>
         public static int Nearest(IReadOnlyList<float> rowCentres, float offset, float viewportHeight)
         {
-            var nearest = -1;
-            var nearestDistance = float.MaxValue;
-            for (var i = 0; i < rowCentres.Count; i++)
-            {
-                var distance = Mathf.Abs(rowCentres[i] + offset + viewportHeight * 0.5f);
-                if (distance < nearestDistance)
-                {
-                    nearest = i;
-                    nearestDistance = distance;
-                }
-            }
-
-            return nearest;
+            // uGUI rows sit below the pivot, so their centres and the middle are negative.
+            return CarouselMath.Nearest(rowCentres, -(offset + viewportHeight * 0.5f));
         }
 
         /// <summary>The share of the way a settle has eased at this share of its time: fast, then slowing (cubic out).</summary>
         public static float Ease(float progress)
         {
-            var left = 1f - Mathf.Clamp01(progress);
-            return 1f - left * left * left;
-        }
-
-        private void Settle()
-        {
-            settleElapsed += Time.unscaledDeltaTime;
-            var progress = settleSeconds > 0f ? settleElapsed / settleSeconds : 1f;
-            var position = scroll.content.anchoredPosition;
-            position.y = Mathf.LerpUnclamped(settleFrom, settleTo, Ease(progress));
-            scroll.content.anchoredPosition = position;
-            if (progress >= 1f)
-            {
-                settling = false;
-            }
+            return CarouselMath.Ease(progress);
         }
 
         // Each active row's centre, down from the content's top (its pivot).
