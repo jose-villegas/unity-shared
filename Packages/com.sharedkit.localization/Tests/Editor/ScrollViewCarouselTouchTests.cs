@@ -33,7 +33,7 @@ namespace Shared.Localization.Tests
         }
 
         [UnityTest]
-        public IEnumerator ADragFromAnEntry_DoesNotClick_AndSettles()
+        public IEnumerator ADragFromAnEntry_DoesNotClick_AndSettles_WhereverItLifts([Values(false, true)] bool outside)
         {
             yield return new EnterPlayMode();
             using var stage = new CarouselStage(buttons: true);
@@ -42,36 +42,17 @@ namespace Shared.Localization.Tests
 
             yield return Swipe(stage, at, 100f);
             Assert.That(stage.Offset, Is.EqualTo(100f).Within(Near), "the scroll followed the finger");
-            stage.Touch<PointerUpEvent>(at - new Vector2(0f, 100f), pressed: false);
-            yield return stage.Rest();
-
-            Assert.That(stage.Clicks[5], Is.Zero);
-            Assert.That(stage.Offset, Is.EqualTo(75f).Within(Near));
-        }
-
-        [UnityTest]
-        public IEnumerator LiftingOutsideTheList_Settles()
-        {
-            yield return new EnterPlayMode();
-            using var stage = new CarouselStage(buttons: true);
-            yield return Frames();
-            var at = stage.Items[5].worldBound.center;
-
-            yield return Swipe(stage, at, 100f);
-            // Beside the list, at the height the finger held it.
-            var outside = new Vector2(600f, at.y - 100f);
-            stage.Touch<PointerMoveEvent>(outside);
+            // Outside: beside the list, at the height the finger held it.
+            var lift = outside ? new Vector2(600f, at.y - 100f) : at - new Vector2(0f, 100f);
+            stage.Touch<PointerMoveEvent>(lift);
             yield return null;
             Assert.That(stage.Offset, Is.EqualTo(100f).Within(Near));
-            stage.Touch<PointerUpEvent>(outside, pressed: false);
-            yield return stage.Rest();
-
+            yield return LiftToRest(stage, lift);
             Assert.That(stage.Clicks[5], Is.Zero);
-            Assert.That(stage.Offset, Is.EqualTo(75f).Within(Near));
         }
 
         [UnityTest]
-        public IEnumerator AnotherFingersCancel_LeavesTheFirstDragging()
+        public IEnumerator AnotherFingersCancelOutsideTheList_LeavesTheFirstDragging()
         {
             yield return new EnterPlayMode();
             using var stage = new CarouselStage(buttons: true);
@@ -88,7 +69,51 @@ namespace Shared.Localization.Tests
             Assert.That(stage.Carousel.Moving, Is.True, "the first finger still holds the list");
             Assert.That(stage.Offset, Is.EqualTo(100f).Within(Near), "and nothing settled under it");
 
-            stage.Touch<PointerUpEvent>(at - new Vector2(0f, 100f), pressed: false);
+            yield return LiftToRest(stage, at - new Vector2(0f, 100f));
+        }
+
+        [UnityTest]
+        public IEnumerator AnotherFingerOnAnEntry_NeitherPressesIt_NorEndsTheDrag([Values(false, true)] bool cancel)
+        {
+            yield return new EnterPlayMode();
+            using var stage = new CarouselStage(buttons: true);
+            yield return Frames();
+            var at = stage.Items[5].worldBound.center;
+
+            yield return Swipe(stage, at, 60f);
+            var other = stage.Items[9].worldBound.center;
+            Assert.That(stage.Scroll.contentViewport.worldBound.Contains(other), "entry 9 shows");
+            stage.Touch<PointerDownEvent>(other, finger: 1);
+            yield return null;
+            if (cancel)
+            {
+                stage.Touch<PointerCancelEvent>(other, finger: 1, pressed: false);
+            }
+            else
+            {
+                stage.Touch<PointerUpEvent>(other, finger: 1, pressed: false);
+            }
+
+            yield return null;
+            for (var moved = 70f; moved <= 100f; moved += 10f)
+            {
+                stage.Touch<PointerMoveEvent>(at - new Vector2(0f, moved));
+                yield return null;
+            }
+
+            Assert.That(stage.Offset, Is.EqualTo(100f).Within(Near), "the list still follows the first finger");
+            Assert.That(stage.Carousel.Moving, Is.True, "and hasn't settled under it");
+            Assert.That(stage.Clicks, Is.All.Zero, "no entry was pressed");
+
+            yield return new WaitForSecondsRealtime(0.4f);
+            yield return LiftToRest(stage, at - new Vector2(0f, 100f));
+            Assert.That(stage.Clicks, Is.All.Zero);
+        }
+
+        // Lifts the finger that held the list at 100: it settles row 2 across the middle.
+        private static IEnumerator LiftToRest(CarouselStage stage, Vector2 lift)
+        {
+            stage.Touch<PointerUpEvent>(lift, pressed: false);
             yield return stage.Rest();
             Assert.That(stage.Offset, Is.EqualTo(75f).Within(Near));
         }

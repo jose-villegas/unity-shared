@@ -121,31 +121,24 @@ namespace Shared.Localization.Tests
         }
 
         [UnityTest]
-        public IEnumerator ANarrowerList_KeepsTheCentredEntry_NotItsRowsFirst()
+        public IEnumerator ANarrowerList_KeepsTheCentredOrFocusedEntry_NotItsRowsFirst([Values(false, true)] bool focus)
         {
             yield return new EnterPlayMode();
             using var stage = new CarouselStage();
-            stage.Carousel.Centre(11);
-            yield return Frames();
-            Assert.That(stage.Offset, Is.EqualTo(75f).Within(Near));
+            if (focus)
+            {
+                // Narrowed while the focused entry's row is still easing to the middle.
+                yield return Frames();
+                stage.Items[11].Focus();
+                yield return null;
+            }
+            else
+            {
+                stage.Carousel.Centre(11);
+                yield return Frames();
+                Assert.That(stage.Offset, Is.EqualTo(75f).Within(Near));
+            }
 
-            stage.Scroll.style.width = 300f;
-            yield return Frames();
-            yield return stage.Rest();
-
-            Assert.That(stage.Carousel.Columns, Is.EqualTo(3));
-            Assert.That(stage.Offset, Is.EqualTo(135f).Within(Near), "entry 11 is now in row 3 of 6");
-        }
-
-        [UnityTest]
-        public IEnumerator ANarrowerList_WhileAFocusedEntryEases_EndsOnThatEntry()
-        {
-            yield return new EnterPlayMode();
-            using var stage = new CarouselStage();
-            yield return Frames();
-
-            stage.Items[11].Focus();
-            yield return null;
             stage.Scroll.style.width = 300f;
             yield return Frames();
             yield return stage.Rest();
@@ -171,6 +164,7 @@ namespace Shared.Localization.Tests
             Assert.That(scroll.scrollDecelerationRate, Is.Zero);
 
             stage.Carousel.Dispose();
+            Assert.That(scroll.scrollDecelerationRate, Is.EqualTo(0.3f));
             scroll.scrollDecelerationRate = 0.5f;
             stage.Carousel.Dispose();
 

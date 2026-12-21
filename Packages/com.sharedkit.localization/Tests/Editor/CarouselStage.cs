@@ -26,7 +26,8 @@ namespace Shared.Localization.Tests
         private readonly GameObject host;
         private bool disposed;
 
-        internal CarouselStage(bool buttons = false, ScrollView scroll = null)
+        internal CarouselStage(bool buttons = false, ScrollView scroll = null, float height = 150f,
+            ScrollView parent = null)
         {
             screen = new RenderTexture(800, 600, 0);
             settings = ScriptableObject.CreateInstance<PanelSettings>();
@@ -43,9 +44,17 @@ namespace Shared.Localization.Tests
 
             Scroll = scroll ?? new ScrollView();
             Scroll.style.width = 400f;
-            Scroll.style.height = 150f;
+            Scroll.style.height = height;
             Scroll.style.flexShrink = 0f;
-            Root.Add(Scroll);
+            if (parent != null)
+            {
+                Root.Add(parent);
+                parent.Add(Scroll);
+            }
+            else
+            {
+                Root.Add(Scroll);
+            }
             for (var i = 0; i < 18; i++)
             {
                 Items.Add(buttons ? Button(i) : Plain(i));

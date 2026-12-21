@@ -29,6 +29,9 @@ namespace Shared.Localization
         // How close to an end, in panel units, counts as resting on it.
         private const float EndTolerance = 0.5f;
 
+        // How far a finger travels before the scroll drags, as ScrollView's touch threshold.
+        private const float DragThreshold = 10f;
+
         private readonly ScrollView scroll;
         private readonly float settleSpeed;
         private readonly float settleSeconds;
@@ -43,6 +46,11 @@ namespace Shared.Localization
         private readonly List<VisualElement> rows = new();
         private readonly List<float> rowCentres = new();
         private readonly IVisualElementScheduledItem ticker;
+        private readonly EventCallback<PointerUpEvent> onPointerUp;
+        private readonly EventCallback<PointerCancelEvent> onPointerCancel;
+        private readonly EventCallback<PointerMoveEvent> onPointerMove;
+        private readonly EventCallback<PointerUpEvent> shieldUp;
+        private readonly EventCallback<PointerCancelEvent> shieldCancel;
 
         private VisualElement root;
         private VisualElement captor;
@@ -52,8 +60,12 @@ namespace Shared.Localization
         private float widest = -1f;
         private int pendingCentre = -1;
         private int anchorEntry = -1;
-        private int wheelRow = -1;
+        private float wheelTarget = float.NaN;
         private int pointerId = PointerId.invalidPointerId;
+        private Vector2 pressAt;
+        private float pressOffset;
+        private bool fingerDrags;
+        private bool following;
         private bool laidOut;
         private bool held;
         private bool moved;
@@ -83,7 +95,15 @@ namespace Shared.Localization
             scroll.scrollDecelerationRate = 0f;
             scroll.verticalScrollerVisibility = ScrollerVisibility.Hidden;
             scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            onPointerUp = OnPointerUp;
+            onPointerCancel = OnPointerCancel;
+            onPointerMove = OnPointerMove;
+            shieldUp = Shield;
+            shieldCancel = Shield;
             scroll.RegisterCallback<PointerDownEvent>(OnPointerDown, TrickleDown.TrickleDown);
+            scroll.RegisterCallback(onPointerMove, TrickleDown.TrickleDown);
+            scroll.RegisterCallback(shieldUp, TrickleDown.TrickleDown);
+            scroll.RegisterCallback(shieldCancel, TrickleDown.TrickleDown);
             scroll.RegisterCallback<WheelEvent>(OnWheel, TrickleDown.TrickleDown);
             scroll.RegisterCallback<FocusInEvent>(OnFocusIn, TrickleDown.TrickleDown);
             scroll.RegisterCallback<AttachToPanelEvent>(OnAttach);
@@ -155,6 +175,9 @@ namespace Shared.Localization
             Halt();
             Unlisten();
             scroll.UnregisterCallback<PointerDownEvent>(OnPointerDown, TrickleDown.TrickleDown);
+            scroll.UnregisterCallback(onPointerMove, TrickleDown.TrickleDown);
+            scroll.UnregisterCallback(shieldUp, TrickleDown.TrickleDown);
+            scroll.UnregisterCallback(shieldCancel, TrickleDown.TrickleDown);
             scroll.UnregisterCallback<WheelEvent>(OnWheel, TrickleDown.TrickleDown);
             scroll.UnregisterCallback<FocusInEvent>(OnFocusIn, TrickleDown.TrickleDown);
             scroll.UnregisterCallback<AttachToPanelEvent>(OnAttach);
@@ -229,8 +252,14 @@ namespace Shared.Localization
 
         private void OnPointerDown(PointerDownEvent evt)
         {
-            // One finger drives the list; a second one is left to the scroll.
-            if (!evt.isPrimary || held && evt.pointerId != pointerId)
+            if (held && evt.pointerId != pointerId)
+            {
+                // One finger drives the list: another neither presses an entry nor disturbs the scroll's drag.
+                evt.StopImmediatePropagation();
+                return;
+            }
+
+            if (!evt.isPrimary)
             {
                 return;
             }
@@ -240,6 +269,10 @@ namespace Shared.Localization
             held = true;
             moved = false;
             pointerId = evt.pointerId;
+            pressAt = evt.position;
+            pressOffset = Offset;
+            fingerDrags = evt.pointerType != UnityEngine.UIElements.PointerType.mouse;
+            following = false;
             lastOffset = Offset;
             lastTime = Time.unscaledTimeAsDouble;
             ticker.Resume();
@@ -256,8 +289,46 @@ namespace Shared.Localization
 
             DropCaptor();
             captor = evt.target as VisualElement;
-            captor?.RegisterCallback<PointerUpEvent>(OnPointerUp, TrickleDown.TrickleDown);
-            captor?.RegisterCallback<PointerCancelEvent>(OnPointerCancel, TrickleDown.TrickleDown);
+            // A scroll inside an entry that takes the finger drags itself, not the list.
+            fingerDrags &= captor?.GetFirstAncestorOfType<ScrollView>() == scroll;
+            captor?.RegisterCallback(onPointerMove, TrickleDown.TrickleDown);
+            captor?.RegisterCallback(onPointerUp, TrickleDown.TrickleDown);
+            captor?.RegisterCallback(onPointerCancel, TrickleDown.TrickleDown);
+        }
+
+        // The scroll drags itself after a finger, but stops for good when any finger lifts anywhere on the panel.
+        // Following the driving finger the same way (vertical travel, past the same 10-unit threshold, from where
+        // it pressed) sets the offset the scroll sets, and keeps the drag going without it. A mouse drags no scroll.
+        private void OnPointerMove(PointerMoveEvent evt)
+        {
+            if (!held)
+            {
+                return;
+            }
+
+            if (evt.pointerId != pointerId)
+            {
+                evt.StopImmediatePropagation();
+                return;
+            }
+
+            var travel = evt.position.y - pressAt.y;
+            if (!fingerDrags || !following && travel * travel < DragThreshold * DragThreshold)
+            {
+                return;
+            }
+
+            following = true;
+            SetOffset(pressOffset - travel);
+        }
+
+        // Another finger's lifts in the list go no further while one finger drives it.
+        private void Shield<T>(T evt) where T : PointerEventBase<T>, new()
+        {
+            if (held && evt.pointerId != pointerId)
+            {
+                evt.StopImmediatePropagation();
+            }
         }
 
         private void OnPointerUp(PointerUpEvent evt)
@@ -276,26 +347,39 @@ namespace Shared.Localization
             }
         }
 
-        // A wheel tick moves a row from where the list is, or from the row an earlier tick is easing to.
+        // A wheel tick moves the list to its next resting offset, from where it is or from where an earlier tick is
+        // easing it. A wheel the list can't follow is left to the scrolls around it, and one over a scroll inside an
+        // entry that can still move that way, to that scroll.
         private void OnWheel(WheelEvent evt)
         {
             var delta = evt.delta;
             if (held || !laidOut || rows.Count == 0 || evt.ctrlKey || evt.commandKey ||
-                Mathf.Abs(delta.y) <= Mathf.Abs(delta.x))
+                Mathf.Abs(delta.y) <= Mathf.Abs(delta.x) || InnerScrollTakes(evt.target as VisualElement, delta.y))
+            {
+                return;
+            }
+
+            var direction = Math.Sign(delta.y);
+            var easing = !float.IsNaN(wheelTarget) && motion.Settling;
+            var from = easing ? wheelTarget : Offset;
+            var perTick = WheelEvent.scrollDeltaPerTick > 0f ? WheelEvent.scrollDeltaPerTick : 1f;
+            var to = from;
+            for (var tick = Mathf.Max(1, Mathf.RoundToInt(Mathf.Abs(delta.y) / perTick)); tick > 0; tick--)
+            {
+                to = NextStop(to, direction);
+            }
+
+            if (Mathf.Abs(to - from) < EndTolerance && !easing)
             {
                 return;
             }
 
             evt.StopImmediatePropagation();
-            var from = wheelRow >= 0 && motion.Settling ? wheelRow : CurrentRow();
-            var perTick = WheelEvent.scrollDeltaPerTick > 0f ? WheelEvent.scrollDeltaPerTick : 1f;
-            var ticks = Mathf.Max(1, Mathf.RoundToInt(Mathf.Abs(delta.y) / perTick));
-            var to = Mathf.Clamp(from + ticks * Math.Sign(delta.y), 0, rows.Count - 1);
             StopMotion();
             pendingCentre = -1;
             anchorEntry = -1;
-            wheelRow = to;
-            SettleTo(to);
+            wheelTarget = to;
+            SettleToOffset(to);
         }
 
         private void OnFocusIn(FocusInEvent evt)
@@ -373,8 +457,8 @@ namespace Shared.Localization
             Unlisten();
             root = panelRoot;
             // On the panel's root, as a finger nothing captured may lift outside the list.
-            root.RegisterCallback<PointerUpEvent>(OnPointerUp, TrickleDown.TrickleDown);
-            root.RegisterCallback<PointerCancelEvent>(OnPointerCancel, TrickleDown.TrickleDown);
+            root.RegisterCallback(onPointerUp, TrickleDown.TrickleDown);
+            root.RegisterCallback(onPointerCancel, TrickleDown.TrickleDown);
         }
 
         private void Unlisten()
@@ -384,8 +468,8 @@ namespace Shared.Localization
                 return;
             }
 
-            root.UnregisterCallback<PointerUpEvent>(OnPointerUp, TrickleDown.TrickleDown);
-            root.UnregisterCallback<PointerCancelEvent>(OnPointerCancel, TrickleDown.TrickleDown);
+            root.UnregisterCallback(onPointerUp, TrickleDown.TrickleDown);
+            root.UnregisterCallback(onPointerCancel, TrickleDown.TrickleDown);
             root = null;
         }
 
@@ -396,8 +480,9 @@ namespace Shared.Localization
                 return;
             }
 
-            captor.UnregisterCallback<PointerUpEvent>(OnPointerUp, TrickleDown.TrickleDown);
-            captor.UnregisterCallback<PointerCancelEvent>(OnPointerCancel, TrickleDown.TrickleDown);
+            captor.UnregisterCallback(onPointerMove, TrickleDown.TrickleDown);
+            captor.UnregisterCallback(onPointerUp, TrickleDown.TrickleDown);
+            captor.UnregisterCallback(onPointerCancel, TrickleDown.TrickleDown);
             captor = null;
         }
 
@@ -405,7 +490,7 @@ namespace Shared.Localization
         private void StopMotion()
         {
             velocity = 0f;
-            wheelRow = -1;
+            wheelTarget = float.NaN;
             motion.Stop();
             if (!held)
             {
@@ -523,7 +608,20 @@ namespace Shared.Localization
                 return;
             }
 
-            motion.Begin(Offset, OffsetForRow(row), settleSeconds);
+            SettleToOffset(OffsetForRow(row));
+        }
+
+        // Eases to the offset, or stays when it is there already.
+        private void SettleToOffset(float target)
+        {
+            if (Mathf.Abs(target - Offset) < EndTolerance)
+            {
+                SetOffset(target);
+                StopMotion();
+                return;
+            }
+
+            motion.Begin(Offset, target, settleSeconds);
             lastTime = Time.unscaledTimeAsDouble;
             ticker.Resume();
         }
@@ -704,15 +802,45 @@ namespace Shared.Localization
             return row < 0 ? -1 : Mathf.Min(row * columns, entries.Count - 1);
         }
 
-        // The row the list shows across its middle; resting on an end, the first or last row.
-        private int CurrentRow()
+        // The nearest offset a row rests the list at past this one in the direction, or this one if none is. Rows
+        // near an end share the end's offset, so a step goes past all of them.
+        private float NextStop(float from, int direction)
         {
-            if (Offset <= EndTolerance)
+            var next = from;
+            for (var row = 0; row < rows.Count; row++)
             {
-                return 0;
+                var stop = OffsetForRow(row);
+                var beyond = (stop - from) * direction > EndTolerance;
+                if (beyond && (next == from || (stop - next) * direction < 0f))
+                {
+                    next = stop;
+                }
             }
 
-            return Offset >= MaxOffset - EndTolerance ? rows.Count - 1 : NearestRow();
+            return next;
+        }
+
+        // Whether a scroll inside an entry under the wheel can still move its way, or keeps every wheel to itself.
+        private bool InnerScrollTakes(VisualElement element, float deltaY)
+        {
+            for (; element != null && element != scroll; element = element.parent)
+            {
+                if (element is not ScrollView inner || inner.mode == ScrollViewMode.Horizontal)
+                {
+                    continue;
+                }
+
+                var bar = inner.verticalScroller;
+                var room = deltaY > 0f
+                    ? inner.scrollOffset.y < Mathf.Max(bar.lowValue, bar.highValue) - EndTolerance
+                    : inner.scrollOffset.y > Mathf.Min(bar.lowValue, bar.highValue) + EndTolerance;
+                if (room || inner.nestedInteractionKind == ScrollView.NestedInteractionKind.StopScrolling)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private int NearestRow()

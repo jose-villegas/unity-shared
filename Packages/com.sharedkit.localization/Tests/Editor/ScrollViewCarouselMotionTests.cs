@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -164,6 +165,92 @@ namespace Shared.Localization.Tests
             yield return Frames();
             yield return stage.Rest();
             Assert.That(stage.Offset, Is.EqualTo(135f).Within(Near), "sideways and zoom don't move it");
+        }
+
+        [UnityTest]
+        public IEnumerator SingleWheelTicks_StepThroughEveryRestingOffset_EndToEnd(
+            [Values(180f, 210f, 240f)] float height)
+        {
+            yield return new EnterPlayMode();
+            using var stage = new CarouselStage(height: height);
+            yield return Frames();
+
+            // Rows near an end share its offset: at 180, rows 0 and 1 rest at 0 and rows 3 and 4 at 120.
+            var stops = new List<float>();
+            foreach (var centre in new[] { 30f, 90f, 150f, 210f, 270f })
+            {
+                var stop = CarouselMath.OffsetFor(centre, height, 300f);
+                if (!stops.Contains(stop))
+                {
+                    stops.Add(stop);
+                }
+            }
+
+            Assert.That(stops.Count, Is.EqualTo(3));
+            for (var i = 1; i < stops.Count; i++)
+            {
+                stage.Wheel(stage.Scroll.contentViewport, 1f);
+                yield return stage.Rest();
+                Assert.That(stage.Offset, Is.EqualTo(stops[i]).Within(Near), $"tick {i} down");
+            }
+
+            for (var i = stops.Count - 2; i >= 0; i--)
+            {
+                stage.Wheel(stage.Scroll.contentViewport, -1f);
+                yield return stage.Rest();
+                Assert.That(stage.Offset, Is.EqualTo(stops[i]).Within(Near), $"back up to stop {i}");
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator AWheelTheListCannotFollow_GoesToTheScrollAroundIt()
+        {
+            yield return new EnterPlayMode();
+            var page = new ScrollView();
+            page.style.width = 420f;
+            page.style.height = 200f;
+            using var stage = new CarouselStage(height: 320f, parent: page);
+            var below = new VisualElement();
+            below.style.height = 400f;
+            below.style.flexShrink = 0f;
+            page.Add(below);
+            yield return Frames();
+
+            stage.Wheel(stage.Items[0], 1f);
+            yield return Frames();
+
+            Assert.That(stage.Offset, Is.Zero, "every row fits the list");
+            Assert.That(page.scrollOffset.y, Is.GreaterThan(0f), "so the page around it scrolls");
+        }
+
+        [UnityTest]
+        public IEnumerator AWheelOverAScrollInAnEntry_ScrollsItFirst_ThenTheList()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new CarouselStage();
+            var inner = new ScrollView();
+            inner.style.height = 40f;
+            for (var line = 0; line < 10; line++)
+            {
+                var text = new VisualElement();
+                text.style.height = 20f;
+                text.style.flexShrink = 0f;
+                inner.Add(text);
+            }
+
+            stage.Items[0].Add(inner);
+            yield return Frames();
+
+            stage.Wheel(inner.contentViewport, 1f);
+            yield return Frames();
+            Assert.That(inner.scrollOffset.y, Is.GreaterThan(0f), "the entry's own scroll moved");
+            Assert.That(stage.Offset, Is.Zero, "the list didn't");
+
+            inner.scrollOffset = new Vector2(0f, 1000f);
+            yield return Frames();
+            stage.Wheel(inner.contentViewport, 1f);
+            yield return stage.Rest();
+            Assert.That(stage.Offset, Is.EqualTo(15f).Within(Near), "at its end, the wheel moves the list a row");
         }
 
         [UnityTest]
