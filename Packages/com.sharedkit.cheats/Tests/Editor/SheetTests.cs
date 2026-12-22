@@ -254,7 +254,9 @@ namespace Shared.Cheats.Tests
             Assert.AreEqual(0, hit.resolvedStyle.borderTopWidth);
             Assert.Greater(face.resolvedStyle.borderTopColor.a, 0);
             Assert.AreEqual(face.resolvedStyle.borderTopColor, face.resolvedStyle.borderLeftColor);
-            Assert.AreEqual(2, face.resolvedStyle.borderLeftWidth);
+            // UI Toolkit snaps the two-point ring to whole device pixels.
+            var scale = stage.Menu.Panel.scale;
+            Assert.AreEqual(2 * scale, face.resolvedStyle.borderLeftWidth * scale, 0.5f);
             hit.SetEnabled(false);
             yield return Frames();
             Assert.Less(face.resolvedStyle.opacity, 1);
