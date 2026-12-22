@@ -1,0 +1,19 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement name="sheet" class="cheats-sheet">
+        <ui:VisualElement name="handle" class="cheats-handle" focusable="true" tab-index="0">
+            <ui:VisualElement class="cheats-grip" picking-mode="Ignore" />
+        </ui:VisualElement>
+        <ui:VisualElement class="cheats-header">
+            <ui:VisualElement name="tabs" class="cheats-tabs" />
+            <ui:Button name="Find" tooltip="Search" class="cheats-icon">
+                <ui:VisualElement class="cheats-lens" picking-mode="Ignore" />
+                <ui:VisualElement class="cheats-stem" picking-mode="Ignore" />
+            </ui:Button>
+            <ui:Button name="Close" tooltip="Close" class="cheats-icon">
+                <ui:VisualElement class="cheats-cross" picking-mode="Ignore" />
+                <ui:VisualElement class="cheats-cross cheats-backslash" picking-mode="Ignore" />
+            </ui:Button>
+        </ui:VisualElement>
+        <ui:ScrollView name="scroll" mode="Vertical" class="cheats-scroll" />
+    </ui:VisualElement>
+</ui:UXML>

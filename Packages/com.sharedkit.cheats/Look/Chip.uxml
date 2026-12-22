@@ -1,0 +1,6 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement class="cheats-chip" picking-mode="Ignore">
+        <ui:Label name="caption" picking-mode="Ignore" />
+        <ui:Label name="amount" picking-mode="Ignore" />
+    </ui:VisualElement>
+</ui:UXML>

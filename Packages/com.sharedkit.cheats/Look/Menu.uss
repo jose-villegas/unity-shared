@@ -1,0 +1,698 @@
+.cheats {
+    --cheats-bg: rgb(15, 23, 50);
+    --cheats-layer: rgb(31, 44, 80);
+    --cheats-control: rgb(49, 66, 107);
+    --cheats-over: rgb(65, 85, 132);
+    --cheats-ink: rgb(11, 20, 45);
+    --cheats-text: rgb(255, 248, 226);
+    --cheats-soft: rgb(173, 189, 221);
+    --cheats-gold: rgb(255, 199, 85);
+    --cheats-mint: rgb(124, 234, 213);
+    --cheats-red: rgb(255, 128, 117);
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    color: var(--cheats-text);
+    font-size: 17px;
+    -unity-font-style: bold;
+}
+
+.cheats Label, .cheats Button {
+    margin: 0;
+    padding: 0;
+    white-space: normal;
+    color: var(--cheats-text);
+    -unity-font-style: bold;
+    -unity-text-align: middle-left;
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.cheats Button {
+    min-height: 48px;
+    min-width: 48px;
+    background-image: none;
+    background-color: var(--cheats-control);
+    border-radius: 14px;
+    border-width: 2px;
+    border-color: transparent;
+    padding: 2px 10px;
+    -unity-text-align: middle-center;
+}
+
+.cheats Button:hover {
+    background-color: var(--cheats-over);
+}
+
+.cheats Button.is-selected, .cheats .is-selected > Button {
+    color: var(--cheats-ink);
+    background-color: var(--cheats-gold);
+}
+
+.cheats Button:active {
+    opacity: 0.75;
+}
+
+.cheats .cheats-sheet {
+    position: absolute;
+    background-color: var(--cheats-bg);
+    border-radius: 22px;
+    border-width: 1px;
+    border-color: rgba(215, 228, 255, 0.15);
+    padding: 10px 12px;
+    overflow: hidden;
+}
+
+.cheats .cheats-handle {
+    height: 48px;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border-width: 2px;
+    border-color: transparent;
+    border-radius: 12px;
+}
+
+.cheats-grip {
+    width: 52px;
+    height: 5px;
+    border-radius: 3px;
+    background-color: var(--cheats-soft);
+}
+
+.cheats-header, .cheats-tabs, .cheats-line, .cheats-search, .cheats-row-header, .cheats-reading, .cheats-steps {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.cheats-header {
+    padding-bottom: 6px;
+}
+
+.cheats-tabs {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.cheats .cheats-tab {
+    flex-grow: 1;
+    margin-right: 4px;
+    padding: 0 3px;
+    font-size: 15px;
+    white-space: nowrap;
+}
+
+.cheats .cheats-icon {
+    padding: 0;
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+}
+
+.cheats #Find {
+    margin-right: 4px;
+}
+
+.cheats .cheats-icon.is-filtering {
+    border-color: var(--cheats-gold);
+}
+
+.cheats-cross, .cheats-stem {
+    position: absolute;
+    height: 3px;
+    width: 24px;
+    border-radius: 2px;
+    background-color: var(--cheats-text);
+    rotate: 45deg;
+}
+
+.cheats-backslash {
+    rotate: -45deg;
+}
+
+.cheats-lens {
+    width: 17px;
+    height: 17px;
+    translate: -2px -2px;
+    border-width: 3px;
+    border-radius: 9px;
+    border-color: var(--cheats-text);
+}
+
+.cheats-stem {
+    width: 10px;
+    translate: 7px 7px;
+}
+
+.cheats-scroll {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-height: 0;
+}
+
+.cheats-scroll .unity-scroll-view__content-container {
+    flex-shrink: 0;
+    padding-bottom: 8px;
+}
+
+.cheats .cheats-search {
+    margin: 2px 0 5px;
+    padding-left: 6px;
+    border-color: var(--cheats-control);
+    border-radius: 14px;
+    border-width: 2px;
+    background-color: var(--cheats-ink);
+}
+
+.cheats .unity-base-field {
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
+.cheats .unity-base-field__input {
+    min-width: 0;
+    margin: 0;
+    border-width: 0;
+    color: var(--cheats-text);
+    background-color: transparent;
+    min-height: 48px;
+    -unity-font-style: bold;
+}
+
+.cheats .unity-text-input {
+    padding: 0 6px;
+    -unity-text-align: middle-left;
+    --unity-cursor-color: var(--cheats-mint);
+    --unity-selection-color: var(--cheats-control);
+}
+
+.cheats .unity-base-text-field__input--placeholder {
+    color: var(--cheats-soft);
+}
+
+.cheats #clear {
+    color: var(--cheats-soft);
+    background-color: transparent;
+    font-size: 22px;
+    padding: 0;
+}
+
+.cheats-tags, .cheats-options, .cheats-inline, .cheats-choice, .cheats-stepper {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.cheats .cheats-tag {
+    margin: 2px 4px 2px 0;
+    padding: 0 12px;
+    border-radius: 24px;
+    background-color: var(--cheats-layer);
+    font-size: 15px;
+}
+
+.cheats .cheats-group {
+    flex-direction: row;
+    align-items: center;
+    background-color: var(--cheats-layer);
+    margin: 5px 0 2px;
+    width: 100%;
+    padding: 0 12px;
+    flex-shrink: 0;
+}
+
+.cheats .cheats-group #caption {
+    color: var(--cheats-gold);
+    flex-grow: 1;
+}
+
+.cheats .cheats-group #count {
+    color: var(--cheats-soft);
+    padding-left: 4px;
+}
+
+.cheats-arrow {
+    width: 14px;
+    height: 14px;
+    margin-right: 9px;
+    color: var(--cheats-gold);
+    rotate: 90deg;
+}
+
+.is-folded .cheats-arrow {
+    rotate: 0deg;
+}
+
+.cheats-row, .cheats-rows, .cheats-message {
+    flex-shrink: 0;
+}
+
+.cheats-row {
+    padding: 3px 0;
+    border-bottom-width: 1px;
+    border-bottom-color: rgba(144, 164, 220, 0.13);
+}
+
+.cheats-row.is-single {
+    flex-direction: row;
+    align-items: center;
+}
+
+.cheats-row.is-presets {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.is-presets .cheats-row-header {
+    flex-shrink: 1;
+    flex-grow: 1;
+    flex-basis: 122px;
+}
+
+.is-presets .cheats-controls {
+    flex-shrink: 0;
+}
+
+.cheats .cheats-presets .cheats-options {
+    flex-wrap: nowrap;
+}
+
+.cheats .cheats-presets .cheats-option {
+    margin: 0 1px;
+}
+
+.cheats .cheats-presets .cheats-face {
+    padding: 0 2px;
+}
+
+.cheats-panel > .cheats-choice, .cheats-controls {
+    margin-left: 48px;
+}
+
+.is-single > .cheats-controls, .is-presets > .cheats-controls {
+    margin-left: 0;
+}
+
+.cheats-row.is-single .cheats-title {
+    display: none;
+}
+
+.cheats-controls {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.cheats .cheats-star {
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    background-color: transparent;
+    color: var(--cheats-soft);
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+}
+
+.cheats .cheats-star:hover {
+    background-color: var(--cheats-layer);
+}
+
+.cheats .cheats-star.is-starred {
+    color: var(--cheats-gold);
+}
+
+.cheats-star-icon {
+    height: 22px;
+    width: 22px;
+}
+
+.cheats .cheats-button {
+    flex-grow: 1;
+}
+
+.cheats .cheats-face {
+    flex-grow: 1;
+    min-height: 42px;
+    padding: 0 10px;
+    -unity-text-align: middle-center;
+    background-color: var(--cheats-control);
+    border-radius: 14px;
+    border-width: 2px;
+    border-color: transparent;
+}
+
+.cheats .cheats-hit:hover > .cheats-face {
+    background-color: var(--cheats-over);
+}
+
+.cheats .cheats-hit.is-selected > .cheats-face, .cheats .is-selected > .cheats-hit > .cheats-face {
+    color: var(--cheats-ink);
+    background-color: var(--cheats-gold);
+}
+
+.cheats .cheats-hit:focus > .cheats-face {
+    border-color: var(--cheats-mint);
+}
+
+.cheats .cheats-hit:active > .cheats-face {
+    opacity: 0.75;
+}
+
+.cheats .cheats-hit:disabled > .cheats-face {
+    opacity: 0.5;
+}
+
+.cheats .cheats-switch {
+    min-height: 48px;
+    border-width: 2px;
+    border-color: transparent;
+    border-radius: 12px;
+    flex-direction: row;
+    align-items: center;
+    padding-right: 2px;
+}
+
+.cheats .cheats-switch .unity-base-field__label {
+    min-width: 0;
+    padding-right: 6px;
+    flex-grow: 1;
+    flex-shrink: 1;
+    margin: 0;
+    white-space: normal;
+}
+
+.cheats .cheats-switch .unity-toggle__input {
+    width: 52px;
+    min-width: 52px;
+    flex-basis: 52px;
+    min-height: 28px;
+    height: 28px;
+    flex-grow: 0;
+    flex-shrink: 0;
+    background-color: var(--cheats-control);
+    border-radius: 14px;
+    padding: 3px;
+    align-items: center;
+    justify-content: flex-start;
+}
+
+.cheats .cheats-switch .unity-toggle__checkmark {
+    background-image: none;
+    background-color: var(--cheats-soft);
+    border-width: 0;
+    width: 22px;
+    height: 22px;
+    border-radius: 11px;
+    margin: 0;
+}
+
+.cheats .cheats-switch:checked .unity-toggle__input {
+    background-color: var(--cheats-mint);
+    justify-content: flex-end;
+}
+
+.cheats .cheats-switch:checked .unity-toggle__checkmark {
+    background-color: var(--cheats-ink);
+    background-image: none;
+}
+
+.cheats .cheats-options, .cheats-steps, .cheats-stepper {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+}
+
+.cheats .cheats-choice #fold {
+    flex-grow: 1;
+}
+
+.cheats .cheats-option, .cheats .cheats-steps Button, .cheats-inline > * {
+    flex-grow: 1;
+    margin: 2px;
+}
+
+.cheats .cheats-choice #caption, .cheats .cheats-stepper #caption, .cheats .cheats-line #caption {
+    flex-grow: 1;
+    margin-right: 4px;
+    min-height: 32px;
+}
+
+.cheats .cheats-steps {
+    min-width: 160px;
+}
+
+.cheats .cheats-steps .unity-text-input {
+    background-color: var(--cheats-ink);
+    border-radius: 10px;
+    min-width: 52px;
+    -unity-text-align: middle-center;
+}
+
+.cheats .cheats-slider {
+    margin: 4px 0;
+}
+
+.cheats-track #bands {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    top: 14px;
+    height: 20px;
+    background-color: var(--cheats-control);
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.cheats-band {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+}
+
+.cheats .cheats-slider .unity-base-slider__tracker {
+    background-color: transparent;
+    border-width: 0;
+}
+
+.cheats .cheats-slider .unity-base-slider__dragger {
+    width: 24px;
+    height: 24px;
+    background-color: var(--cheats-mint);
+    border-radius: 12px;
+    border-width: 0;
+}
+
+.cheats .cheats-label {
+    color: var(--cheats-soft);
+    margin: 6px 0;
+}
+
+.cheats .cheats-reading #caption, .cheats .cheats-message #fold {
+    flex-grow: 1;
+    flex-basis: 45%;
+}
+
+.cheats .cheats-reading #caption {
+    flex-basis: auto;
+}
+
+.cheats .is-compact .cheats-reading #amount {
+    font-size: 13px;
+    margin: 0 2px;
+}
+
+.cheats #amount {
+    -unity-text-align: middle-right;
+    color: var(--cheats-mint);
+    margin: 0 6px;
+    flex-shrink: 1;
+}
+
+.cheats-chart {
+    height: 68px;
+    padding-left: 60px;
+    margin: 0 6px 6px 0;
+}
+
+.cheats-graph {
+    flex-grow: 1;
+    color: var(--cheats-mint);
+    border-top-color: var(--cheats-red);
+}
+
+.cheats .cheats-tick, .cheats-grid {
+    position: absolute;
+    left: 0;
+    translate: 0 -50%;
+}
+
+.cheats .cheats-tick {
+    font-size: 12px;
+    width: 54px;
+    -unity-text-align: middle-right;
+    color: var(--cheats-soft);
+}
+
+.cheats-grid {
+    height: 1px;
+    right: 0;
+    opacity: 0.32;
+    background-color: var(--cheats-soft);
+}
+
+.cheats-fast {
+    top: 60%;
+}
+
+.cheats-slow {
+    top: 20%;
+}
+
+.cheats-chips {
+    position: absolute;
+    flex-wrap: wrap;
+    flex-direction: row;
+    align-items: flex-start;
+    align-content: flex-start;
+    padding: 8px;
+    overflow: hidden;
+}
+
+.cheats-chip {
+    flex-direction: row;
+    align-items: center;
+    background-color: rgba(15, 23, 50, 0.94);
+    border-radius: 10px;
+    padding: 6px 4px 6px 10px;
+    margin: 2px;
+    font-size: 14px;
+}
+
+.cheats .cheats-chip #caption {
+    color: var(--cheats-soft);
+    margin-right: 4px;
+}
+
+.cheats .cheats-message #fold {
+    -unity-text-align: middle-left;
+    background-color: var(--cheats-layer);
+    margin: 3px;
+}
+
+.cheats .cheats-message.is-error #fold {
+    color: var(--cheats-red);
+}
+
+.cheats .cheats-message #trace {
+    color: var(--cheats-soft);
+    -unity-font-style: normal;
+    font-size: 13px;
+}
+
+.cheats .cheats-fade {
+    color: var(--cheats-bg);
+    position: absolute;
+    height: 18px;
+    left: 0;
+    right: 0;
+}
+
+.cheats .is-compact {
+    padding: 4px 3px;
+    border-radius: 14px;
+    font-size: 14px;
+}
+
+.cheats .is-compact .cheats-tab {
+    padding: 0;
+    margin: 0 1px 0 0;
+    font-size: 12px;
+    border-radius: 11px;
+}
+
+.cheats .is-compact #Find {
+    margin-right: 1px;
+}
+
+.cheats .is-compact .is-presets .cheats-row-header {
+    flex-basis: 90px;
+    font-size: 12px;
+}
+
+.cheats .is-compact .cheats-presets .cheats-option {
+    font-size: 12px;
+}
+
+.cheats .is-short {
+    padding-top: 4px;
+    padding-bottom: 4px;
+}
+
+.is-short .cheats-header {
+    padding-bottom: 2px;
+}
+
+.is-short .cheats-row {
+    padding: 0;
+}
+
+.cheats .is-short .cheats-group {
+    margin: 1px 0;
+}
+
+.is-short .is-single .cheats-slider {
+    flex-direction: row;
+    align-items: center;
+    margin: 0;
+}
+
+.is-short .is-single .cheats-track {
+    flex-grow: 1;
+    min-width: 76px;
+}
+
+.cheats .is-compact .cheats-tag, .cheats .is-compact .cheats-option {
+    font-size: 13px;
+}
+
+.cheats .is-compact .cheats-tag, .cheats .is-compact .cheats-option > .cheats-face {
+    padding: 0 5px;
+}
+
+.cheats .is-compact .cheats-presets .cheats-face {
+    padding: 0;
+}
+
+.cheats .is-short .cheats-chart {
+    height: 48px;
+}
+
+.cheats Button:focus, .cheats .cheats-switch:focus, .cheats .cheats-handle:focus,
+.cheats .unity-text-input:focus, .cheats .unity-slider:focus {
+    border-color: var(--cheats-mint);
+    border-width: 2px;
+    border-radius: 10px;
+}
+
+/* Keep the inset pickable, even at the corners and while focused. */
+.cheats Button.cheats-hit, .cheats Button.cheats-hit:focus {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 3px 0;
+    border-width: 0;
+    border-radius: 0;
+    background-color: transparent;
+    opacity: 1;
+}

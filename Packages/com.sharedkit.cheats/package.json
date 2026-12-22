@@ -1,0 +1,12 @@
+{
+    "name": "com.sharedkit.cheats",
+    "version": "0.1.0",
+    "displayName": "Cheats",
+    "description": "A UI Toolkit sheet for developer controls, live diagnostics and recent logs.",
+    "unity": "6000.6",
+    "license": "MIT",
+    "dependencies": {
+        "com.unity.modules.imgui": "1.0.0",
+        "com.unity.modules.uielements": "1.0.0"
+    }
+}

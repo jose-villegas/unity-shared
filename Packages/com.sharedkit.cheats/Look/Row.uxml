@@ -1,0 +1,9 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement class="cheats-row">
+        <ui:VisualElement name="header" class="cheats-row-header">
+            <ui:VisualElement name="star-slot" />
+            <ui:Label name="caption" class="cheats-title" />
+        </ui:VisualElement>
+        <ui:VisualElement name="controls" class="cheats-controls" />
+    </ui:VisualElement>
+</ui:UXML>

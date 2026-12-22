@@ -1,0 +1,3 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement class="cheats-band" picking-mode="Ignore" />
+</ui:UXML>

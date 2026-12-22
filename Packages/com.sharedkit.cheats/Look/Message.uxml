@@ -1,0 +1,9 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement class="cheats-message">
+        <ui:VisualElement class="cheats-line">
+            <ui:Button name="fold" />
+            <ui:Button name="copy" text="Copy" />
+        </ui:VisualElement>
+        <ui:Label name="trace" enable-rich-text="false" />
+    </ui:VisualElement>
+</ui:UXML>

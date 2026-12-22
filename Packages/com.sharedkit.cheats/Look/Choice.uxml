@@ -1,0 +1,6 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement class="cheats-choice">
+        <ui:Label name="caption" />
+        <ui:VisualElement name="options" class="cheats-options" />
+    </ui:VisualElement>
+</ui:UXML>

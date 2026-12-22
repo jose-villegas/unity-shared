@@ -1,0 +1,10 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement class="cheats-chart" picking-mode="Ignore">
+        <ui:Label text="33.3 ms" class="cheats-tick cheats-slow" picking-mode="Ignore" />
+        <ui:Label text="16.7 ms" class="cheats-tick cheats-fast" picking-mode="Ignore" />
+        <ui:VisualElement name="graph" class="cheats-graph" picking-mode="Ignore">
+            <ui:VisualElement class="cheats-grid cheats-slow" picking-mode="Ignore" />
+            <ui:VisualElement class="cheats-grid cheats-fast" picking-mode="Ignore" />
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

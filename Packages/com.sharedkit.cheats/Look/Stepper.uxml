@@ -1,0 +1,14 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement class="cheats-stepper">
+        <ui:Label name="caption" />
+        <ui:VisualElement class="cheats-steps">
+            <ui:Button name="less" class="cheats-hit">
+                <ui:Label text="−" class="cheats-face" picking-mode="Ignore" />
+            </ui:Button>
+            <ui:IntegerField name="value" />
+            <ui:Button name="more" class="cheats-hit">
+                <ui:Label text="+" class="cheats-face" picking-mode="Ignore" />
+            </ui:Button>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>
