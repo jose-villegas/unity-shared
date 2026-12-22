@@ -1,24 +1,50 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.Scripting;
+using TouchPhase = UnityEngine.InputSystem.TouchPhase;
 
 // Only the startup callback reaches this optional assembly. Let the linker discover it.
 [assembly: AlwaysLinkAssembly]
 
 namespace Shared.Cheats
 {
-    internal sealed class MenuDevices
+    internal sealed class MenuDevices : IInputStateChangeMonitor
     {
         private readonly MenuInput _input;
-        private bool _toggle;
-        private bool _escape;
+        private Touchscreen _chord;
+        private uint? _lastToggle;
 
         private MenuDevices(MenuInput input)
         {
             _input = input;
-            InputState.onChange += Changed;
-            InputSystem.onAfterUpdate += Flush;
+            foreach (var device in InputSystem.devices)
+            {
+                Watch(device, true);
+            }
+            InputSystem.onDeviceChange += DeviceChanged;
+        }
+
+        void IInputStateChangeMonitor.NotifyControlStateChanged(InputControl control, double time,
+            InputEventPtr evt, long index)
+        {
+            if (InputState.currentUpdateType is InputUpdateType.Editor or InputUpdateType.BeforeRender)
+            {
+                return;
+            }
+            if (control is KeyControl key && key.isPressed)
+            {
+                Record(key.keyCode == Key.Backquote, key.keyCode == Key.Escape);
+            }
+            else if (control is TouchPhaseControl phase)
+            {
+                TouchChanged((Touchscreen)control.device, phase.ReadValue());
+            }
+        }
+
+        void IInputStateChangeMonitor.NotifyTimerExpired(InputControl control, double time, long index, int timer)
+        {
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterAssembliesLoaded)]
@@ -29,52 +55,101 @@ namespace Shared.Cheats
 
         private void Disconnect()
         {
-            InputState.onChange -= Changed;
-            InputSystem.onAfterUpdate -= Flush;
+            InputSystem.onDeviceChange -= DeviceChanged;
+            foreach (var device in InputSystem.devices)
+            {
+                Watch(device, false);
+            }
         }
 
-        private void Changed(InputDevice device, InputEventPtr evt)
+        private void DeviceChanged(InputDevice device, InputDeviceChange change)
         {
-            // A whole tap can fit inside a single input update.
-            if (InputState.currentUpdateType is InputUpdateType.Editor or InputUpdateType.BeforeRender)
+            if (change == InputDeviceChange.Added)
             {
-                return;
+                Watch(device, true);
             }
+            // Removing a device drops its monitors and may omit the final lift.
+            else if (device == _chord && change is InputDeviceChange.Removed or InputDeviceChange.Disabled)
+            {
+                _input.Triggered(false, 0);
+                _chord = null;
+            }
+        }
+
+        private void Watch(InputDevice device, bool add)
+        {
             if (device is Touchscreen screen)
             {
-                _toggle |= _input.Triggered(false, Count(screen));
+                foreach (var touch in screen.touches)
+                {
+                    Monitor(touch.phase);
+                }
             }
             else if (device is Keyboard keyboard)
             {
-                _toggle |= keyboard.backquoteKey.wasPressedThisFrame;
-                _escape |= keyboard.escapeKey.wasPressedThisFrame;
+                Monitor(keyboard.backquoteKey);
+                Monitor(keyboard.escapeKey);
             }
-        }
 
-        private void Flush()
-        {
-            if (InputState.currentUpdateType is InputUpdateType.Editor or InputUpdateType.BeforeRender)
+            void Monitor(InputControl control)
             {
-                return;
-            }
-            // Also handle a held device disappearing without a final state event.
-            _toggle |= _input.Triggered(false, Count(Touchscreen.current));
-            _input.Record(_toggle, _escape);
-            _toggle = _escape = false;
-        }
-
-        private static int Count(Touchscreen screen)
-        {
-            var count = 0;
-            if (screen != null)
-            {
-                var slots = screen.touches;
-                for (var i = 0; i < slots.Count && count < 3; i++)
+                if (add)
                 {
-                    if (slots[i].isInProgress)
-                    {
-                        count++;
-                    }
+                    InputState.AddChangeMonitor(control, this);
+                }
+                else
+                {
+                    InputState.RemoveChangeMonitor(control, this);
+                }
+            }
+        }
+
+        private void TouchChanged(Touchscreen screen, TouchPhase phase)
+        {
+            if (phase == TouchPhase.Began && !_input.SuppressTouches)
+            {
+                if (_input.Triggered(false, Count(screen)))
+                {
+                    _chord = screen;
+                    Record(true, false);
+                }
+            }
+            else if (screen == _chord && phase is TouchPhase.Ended or TouchPhase.Canceled or TouchPhase.None)
+            {
+                if (!_input.SuppressTouches || Count(screen) == 0)
+                {
+                    _input.Triggered(false, 0);
+                    _chord = null;
+                }
+            }
+        }
+
+        private void Record(bool toggle, bool escape)
+        {
+            // A chord and backquote in one update count as a single toggle.
+            if (toggle && _lastToggle != InputState.updateCount)
+            {
+                _lastToggle = InputState.updateCount;
+                _input.Record(true, false);
+            }
+            if (escape)
+            {
+                _input.Record(false, true);
+            }
+        }
+
+        private int Count(Touchscreen screen)
+        {
+#if UNITY_EDITOR
+            _input.TouchScans++;
+#endif
+            var count = 0;
+            var slots = screen.touches;
+            for (var i = 0; i < slots.Count && count < 3; i++)
+            {
+                if (slots[i].isInProgress)
+                {
+                    count++;
                 }
             }
             return count;

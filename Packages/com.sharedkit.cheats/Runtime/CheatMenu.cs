@@ -35,6 +35,7 @@ namespace Shared.Cheats
         public bool AnyCheatUsed { get; private set; }
         public PanelSettings Panel { get; }
         internal UIDocument Document { get; }
+        internal MenuInput Input => _input;
         internal MenuLog Log { get; } = new();
 
         public int UiPercent
@@ -77,7 +78,7 @@ namespace Shared.Cheats
             remove => _input.Opened -= value;
         }
 
-        /// <summary>Ends the hold two frames after closing and lifting the chord, or immediately on teardown.</summary>
+        /// <summary>Ends the hold two frames after closing and lifting the chord, immediately on interruption or teardown.</summary>
         public event Action Closed
         {
             add => _input.Closed += value;
@@ -203,6 +204,14 @@ namespace Shared.Cheats
             point.y = Pixels().y - point.y;
             var panel = _window.Sheet.panel;
             return panel != null && panel.Pick(RuntimePanelUtils.ScreenToPanel(panel, point)) != null;
+        }
+
+        internal void Interrupt()
+        {
+            // Unmount the controls: an interrupted app may never receive pointer-up.
+            Close();
+            _previous = null;
+            _input.Interrupt();
         }
 
         internal void Tick()

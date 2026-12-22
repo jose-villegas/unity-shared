@@ -4,7 +4,7 @@ A UI Toolkit developer menu for Unity 6000.6. Press backquote or put three finge
 
 ## Build setup
 
-Unity enables `UNITY_ENABLE_CHECKS` in the Editor and in players using the **Checked** managed code variant. The Development Build checkbox alone is insufficient. A Release player omits the menu unless you explicitly add `CHEATS_IN_RELEASE` to Scripting Define Symbols. The optional adapter requires `ENABLE_INPUT_SYSTEM` and `CHEATS_INPUT_PACKAGE` (set automatically for Input System 1.0 or later). `ENABLE_LEGACY_INPUT_MANAGER` enables the fallback.
+Unity enables `UNITY_ENABLE_CHECKS` in the Editor and in players using the **Debug** or **Checked** managed code variant. The Development Build checkbox alone is insufficient. A Release player omits the menu unless you explicitly add `CHEATS_IN_RELEASE` to Scripting Define Symbols. The optional adapter requires `ENABLE_INPUT_SYSTEM` and `CHEATS_INPUT_PACKAGE` (set automatically for Input System 1.0 or later). `ENABLE_LEGACY_INPUT_MANAGER` enables the fallback.
 
 On an existing game component, guard the serialized field, menu lifetime and registrations together:
 
@@ -67,7 +67,7 @@ The menu uses the active input backend (Input System when both are enabled) and 
 
 To keep pins clear of your HUD, set `CheatOptions.ChipArea` to return the free area in normalized screen coordinates from the top left. For example, `() => new Rect(0.25f, 0.1f, 0.75f, 0.9f)` reserves the left quarter and top tenth. This area is intersected with the safe area when chips refresh.
 
-`IsOpen` follows the sheet immediately. `Opened` begins a hold: cancel existing drags, pinch gestures and pointer captures there. On dismissal the menu waits for every finger of a toggle gesture to lift, then waits two more frames before `Closed`, even when paused. Reopening keeps the hold. Disposal releases it immediately. The game decides what to pause and which inputs stay available. Set `FocusedElement` to return the current game focus for restoration after the hold.
+`IsOpen` follows the sheet immediately. `Opened` begins a hold: cancel existing drags, pinch gestures and pointer captures there. On dismissal the menu waits for every finger of a toggle gesture to lift, then waits two more frames before `Closed`, even at zero time scale. Reopening keeps the hold. App pause, focus loss and disposal close the sheet, cancel gestures and release the hold immediately. The game decides what to pause and which inputs stay available. Set `FocusedElement` to return the current game focus for restoration after the hold.
 
 For code polling raw input, call `ContainsScreenPoint` with screen pixels measured from the bottom left. Remember where a press began. Ignore a sheet press until it ends, even if it leaves the sheet. Cancel a game stroke if it enters the sheet or triggers a toggle, and wait for a fresh press.
 

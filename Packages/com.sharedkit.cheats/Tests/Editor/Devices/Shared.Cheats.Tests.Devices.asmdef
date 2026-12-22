@@ -15,7 +15,7 @@
     "versionDefines": [
         {
             "name": "com.unity.inputsystem",
-            "expression": "1.0.0",
+            "expression": "1.1.1",
             "define": "CHEATS_INPUT_PACKAGE"
         }
     ]

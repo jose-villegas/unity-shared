@@ -217,6 +217,73 @@ namespace Shared.Cheats.Tests
         }
 
         [UnityTest]
+        public IEnumerator ASecondFingerCanSlideAndRestartAfterALostLift()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new Stage(dpi: 160);
+            var value = 0f;
+            stage.Menu.Register(new CheatRow("level", "Tools", "Level")
+                .Slider("Level", 0, 100, () => value, n => value = n));
+            stage.Menu.Open();
+            yield return Frames();
+            var root = stage.Root;
+            var center = root.Q<Slider>("value").worldBound.center;
+            Touch(root, center, TouchPhase.Began, 1);
+            Touch(root, center + Vector2.right * 24, TouchPhase.Moved, 1);
+            Touch(root, center + Vector2.right * 24, TouchPhase.Ended, 1);
+            Assert.Greater(value, 50);
+            Touch(root, center, TouchPhase.Began, 1);
+            Touch(root, center + Vector2.up * 15, TouchPhase.Moved, 1);
+            Touch(root, center, TouchPhase.Began, 1);
+            Touch(root, center, TouchPhase.Ended, 1);
+            Assert.That(value, Is.InRange(45f, 55f));
+        }
+
+        [UnityTest]
+        public IEnumerator InterruptionsReleaseTheHoldAndCancelRepeatsAndDrags()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new Stage(dpi: 160);
+            var count = 0;
+            var angle = 0f;
+            var releases = 0;
+            var menu = stage.Menu;
+            menu.Closed += () => releases++;
+            menu.Register(new CheatRow("mix", "Tools", "Mix")
+                .Stepper("Steps", () => count, n => count = n)
+                .Slider("Angle", 0, 100, () => angle, n => angle = n));
+            menu.Open();
+            yield return Frames();
+            var root = stage.Root;
+            var point = root.Q<Button>("more").worldBound.center;
+            Touch(root, point, TouchPhase.Began);
+            Touch(root, root.Q<Slider>("value").worldBound.center, TouchPhase.Began, 1);
+            menu.Document.gameObject.SendMessage("OnApplicationPause", true);
+            Assert.AreEqual(1, releases);
+            Assert.IsFalse(menu.IsOpen);
+            menu.Document.gameObject.SendMessage("OnApplicationPause", false);
+            yield return new WaitForSecondsRealtime(0.45f);
+            Assert.AreEqual(0, count);
+            Assert.AreEqual(0, angle);
+            menu.Open();
+            yield return Frames();
+            Touch(stage.Root, point, TouchPhase.Canceled, 1);
+            Touch(stage.Root, point, TouchPhase.Began);
+            Touch(stage.Root, point, TouchPhase.Ended);
+            Assert.AreEqual(1, count);
+            menu.Input.Triggered(false, 3);
+            menu.Close();
+            menu.Input.Record(true, false);
+            menu.Document.gameObject.SendMessage("OnApplicationFocus", false);
+            Assert.AreEqual(2, releases);
+            Assert.IsFalse(menu.Input.SuppressTouches);
+            menu.Document.gameObject.SendMessage("OnApplicationFocus", true);
+            yield return Frames();
+            Assert.IsFalse(menu.IsOpen);
+            Assert.AreEqual(2, releases);
+        }
+
+        [UnityTest]
         public IEnumerator AStepClicksOnLiftOrRepeatsUntilLiftWithoutAnExtraClick()
         {
             yield return new EnterPlayMode();
@@ -468,45 +535,6 @@ namespace Shared.Cheats.Tests
             Assert.Less(face.resolvedStyle.opacity, 1);
         }
 
-        private static void CheckCorner(PanelSettings panel, VisualElement face)
-        {
-            var target = panel.targetTexture;
-            var scale = panel.scale;
-            var radius = Mathf.RoundToInt(face.resolvedStyle.borderTopLeftRadius * scale);
-            Assert.Greater(radius, 4);
-            var previous = RenderTexture.active;
-            var image = new Texture2D(radius + 4, radius, TextureFormat.RGB24, false);
-            try
-            {
-                RenderTexture.active = target;
-                var left = Mathf.RoundToInt(face.worldBound.xMin * scale);
-                var top = target.height - Mathf.RoundToInt(face.worldBound.yMin * scale);
-                image.ReadPixels(new Rect(left, top - radius, image.width, radius), 0, 0);
-                var outside = image.GetPixel(0, radius - 1).b;
-                var inside = image.GetPixel(radius, 0).b;
-                Assert.Greater(inside, outside);
-                // A rounded corner crosses the fill threshold only once on each scan line.
-                for (var y = 1; y < radius - 1; y++)
-                {
-                    var entered = false;
-                    for (var x = 0; x < image.width; x++)
-                    {
-                        var filled = image.GetPixel(x, y).b > (inside + outside) / 2;
-                        if (entered && !filled)
-                        {
-                            Assert.Fail($"Gap in the rounded face at {x}, {y}");
-                        }
-                        entered |= filled;
-                    }
-                }
-            }
-            finally
-            {
-                RenderTexture.active = previous;
-                Object.Destroy(image);
-            }
-        }
-
         [UnityTest]
         public IEnumerator RemovingTheSceneReleasesBothCustomViewsAndBalancesTheHold()
         {
@@ -677,15 +705,54 @@ namespace Shared.Cheats.Tests
             Assert.IsFalse(stage.Menu.IsOpen);
         }
 
+        private static void CheckCorner(PanelSettings panel, VisualElement face)
+        {
+            var target = panel.targetTexture;
+            var scale = panel.scale;
+            var radius = Mathf.RoundToInt(face.resolvedStyle.borderTopLeftRadius * scale);
+            Assert.Greater(radius, 4);
+            var previous = RenderTexture.active;
+            var image = new Texture2D(radius + 4, radius, TextureFormat.RGB24, false);
+            try
+            {
+                RenderTexture.active = target;
+                var left = Mathf.RoundToInt(face.worldBound.xMin * scale);
+                var top = target.height - Mathf.RoundToInt(face.worldBound.yMin * scale);
+                image.ReadPixels(new Rect(left, top - radius, image.width, radius), 0, 0);
+                var outside = image.GetPixel(0, radius - 1).b;
+                var inside = image.GetPixel(radius, 0).b;
+                Assert.Greater(inside, outside);
+                // A rounded corner crosses the fill threshold only once on each scan line.
+                for (var y = 1; y < radius - 1; y++)
+                {
+                    var entered = false;
+                    for (var x = 0; x < image.width; x++)
+                    {
+                        var filled = image.GetPixel(x, y).b > (inside + outside) / 2;
+                        if (entered && !filled)
+                        {
+                            Assert.Fail($"Gap in the rounded face at {x}, {y}");
+                        }
+                        entered |= filled;
+                    }
+                }
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                Object.Destroy(image);
+            }
+        }
+
         private static void AddRows(CheatMenu menu)
         {
             menu.Register(Enumerable.Range(0, 15).Select(i =>
                 new CheatRow("row" + i, "Tools", "Row " + i).Button(() => { })));
         }
 
-        private static void Touch(VisualElement root, Vector2 position, TouchPhase phase)
+        private static void Touch(VisualElement root, Vector2 position, TouchPhase phase, int id = 0)
         {
-            var touch = new Touch { fingerId = 0, position = position, rawPosition = position, phase = phase };
+            var touch = new Touch { fingerId = id, position = position, rawPosition = position, phase = phase };
             using EventBase pointer = phase switch
             {
                 TouchPhase.Began => PointerDownEvent.GetPooled(touch, EventModifiers.None),

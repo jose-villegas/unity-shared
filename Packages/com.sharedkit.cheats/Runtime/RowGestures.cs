@@ -23,6 +23,7 @@ namespace Shared.Cheats
             slider.RegisterCallback<PointerUpEvent>(touch.Up, TrickleDown.TrickleDown);
             slider.RegisterCallback<PointerCaptureOutEvent>(evt => touch.End(evt.pointerId));
             slider.RegisterCallback<PointerCancelEvent>(evt => touch.End(evt.pointerId));
+            slider.RegisterCallback<DetachFromPanelEvent>(_ => touch.Cancel());
         }
 
         private sealed class StepClick : Clickable
@@ -37,6 +38,7 @@ namespace Shared.Cheats
             {
                 _button = button;
                 _step = step;
+                button.RegisterCallback<PointerDownEvent>(Restart, TrickleDown.TrickleDown);
                 button.RegisterCallback<DetachFromPanelEvent>(_ => _repeat?.Pause());
             }
 
@@ -74,6 +76,15 @@ namespace Shared.Cheats
             {
                 _repeat?.Pause();
                 base.ProcessCancelEvent(evt, pointerId);
+            }
+
+            private void Restart(PointerDownEvent evt)
+            {
+                // Clickable otherwise ignores a reused ID when the previous lift was lost.
+                if (active && evt.button == 0 && _button.HasPointerCapture(evt.pointerId))
+                {
+                    ProcessDownEvent(evt, evt.localPosition, evt.pointerId);
+                }
             }
 
             private void Repeat()
@@ -114,7 +125,7 @@ namespace Shared.Cheats
                 }
                 // The native dragger jumps on down. Wait for a tap or horizontal intent.
                 evt.StopImmediatePropagation();
-                if (_pointer < 0 && evt.isPrimary && evt.button == 0)
+                if ((_pointer < 0 || _pointer == evt.pointerId) && evt.button == 0)
                 {
                     _start = evt.position;
                     var thumb = _thumb.worldBound;
@@ -152,6 +163,14 @@ namespace Shared.Cheats
                     Set(evt.position.x);
                 }
                 End(evt.pointerId);
+            }
+
+            internal void Cancel()
+            {
+                if (_pointer >= 0)
+                {
+                    End(_pointer);
+                }
             }
 
             internal void End(int pointer)

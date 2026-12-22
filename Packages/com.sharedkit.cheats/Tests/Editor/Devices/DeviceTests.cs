@@ -32,20 +32,90 @@ namespace Shared.Cheats.Tests
             settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
             _keyboard = InputSystem.AddDevice<Keyboard>();
             _screen = InputSystem.AddDevice<Touchscreen>();
-            _menu = CheatMenu.Create(AssetDatabase.LoadAssetAtPath<CheatSkin>(
-                "Packages/com.sharedkit.cheats/Look/Default.asset"));
+            _menu = CreateMenu();
         }
 
         [UnityTearDown]
         public IEnumerator Leave()
         {
             _menu?.Dispose();
-            InputSystem.RemoveDevice(_screen);
+            if (_screen.added)
+            {
+                InputSystem.RemoveDevice(_screen);
+            }
             InputSystem.RemoveDevice(_keyboard);
             InputSystem.settings.updateMode = _mode;
             InputSystem.settings.backgroundBehavior = _background;
             InputSystem.settings.editorInputBehaviorInPlayMode = _routing;
             yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator IdleUpdatesOtherDevicesAndMovementSkipTouchScans()
+        {
+            var input = _menu.Input;
+            var before = input.TouchScans;
+            for (var i = 0; i < 10; i++)
+            {
+                InputSystem.Update();
+            }
+            Assert.AreEqual(before, input.TouchScans, "idle");
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.A));
+            InputSystem.Update();
+            Assert.AreEqual(before, input.TouchScans, "keyboard");
+            Finger(1, TouchPhase.Began);
+            InputSystem.Update();
+            Assert.AreEqual(before + 1, input.TouchScans, "initial contact");
+            for (var i = 1; i <= 32; i++)
+            {
+                Finger(1, TouchPhase.Moved, i);
+                InputSystem.Update();
+            }
+            Assert.AreEqual(before + 1, input.TouchScans, "movement");
+            Finger(1, TouchPhase.Ended);
+            InputSystem.Update();
+            yield return null;
+            Assert.IsFalse(_menu.IsOpen);
+        }
+
+        [UnityTest]
+        public IEnumerator RemovingTheScreenDuringACloseReleasesTheHoldWithoutAScan()
+        {
+            var releases = 0;
+            _menu.Closed += () => releases++;
+            _menu.Open();
+            for (var id = 1; id <= 3; id++)
+            {
+                Finger(id, TouchPhase.Began);
+            }
+            InputSystem.Update();
+            _menu.Tick();
+            Assert.IsFalse(_menu.IsOpen);
+            Assert.IsTrue(_menu.Input.SuppressTouches);
+            var scans = _menu.Input.TouchScans;
+            InputSystem.RemoveDevice(_screen);
+            _menu.Tick();
+            Assert.IsFalse(_menu.Input.SuppressTouches);
+            yield return null;
+            Assert.AreEqual(0, releases);
+            yield return null;
+            yield return null;
+            Assert.AreEqual(1, releases);
+            Assert.AreEqual(scans, _menu.Input.TouchScans);
+        }
+
+        [UnityTest]
+        public IEnumerator OnlyTheReplacementMenuReceivesTheKey()
+        {
+            var old = _menu.Input;
+            _menu.Dispose();
+            _menu = CreateMenu();
+            InputSystem.QueueStateEvent(_keyboard, new KeyboardState(Key.Backquote));
+            InputSystem.Update();
+            _menu.Tick();
+            Assert.IsTrue(_menu.IsOpen);
+            Assert.AreEqual(0, old.Consume().Toggles);
+            yield return null;
         }
 
         [UnityTest]
@@ -102,13 +172,16 @@ namespace Shared.Cheats.Tests
             Assert.IsFalse(_menu.IsOpen);
         }
 
-        private void Finger(int id, TouchPhase phase)
+        private static CheatMenu CreateMenu() => CheatMenu.Create(AssetDatabase.LoadAssetAtPath<CheatSkin>(
+            "Packages/com.sharedkit.cheats/Look/Default.asset"));
+
+        private void Finger(int id, TouchPhase phase, int offset = 0)
         {
             InputSystem.QueueStateEvent(_screen, new TouchState
             {
                 touchId = id,
                 phase = phase,
-                position = new Vector2(30 * id, 100)
+                position = new Vector2(30 * id + offset, 100)
             });
         }
     }

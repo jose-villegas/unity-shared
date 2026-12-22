@@ -17,6 +17,9 @@ namespace Shared.Cheats
         internal bool IsOpen { get; private set; }
         internal bool Held { get; private set; }
         internal bool SuppressTouches { get; private set; }
+#if UNITY_EDITOR
+        internal int TouchScans { get; set; }
+#endif
 
         internal void Connect() => _disconnect = Listen?.Invoke(this);
 
@@ -92,12 +95,20 @@ namespace Shared.Cheats
             }
         }
 
+        internal void Interrupt()
+        {
+            _toggles = 0;
+            _escape = false;
+            SuppressTouches = false;
+            IsOpen = false;
+            EndHold();
+        }
+
         internal void Release()
         {
             _disconnect?.Invoke();
             _disconnect = null;
-            IsOpen = false;
-            EndHold();
+            Interrupt();
             Opened = null;
             Closed = null;
         }
