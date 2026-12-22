@@ -119,6 +119,43 @@ namespace Shared.Cheats.Tests
         }
 
         [UnityTest]
+        public IEnumerator ReplacingTheMenuDuringKeyboardAdditionLeavesOnlyTheNewListener()
+        {
+            _menu.Dispose();
+            InputSystem.onDeviceChange += Replace;
+            Keyboard added = null;
+            try
+            {
+                _menu = CreateMenu();
+                var old = _menu.Input;
+                added = InputSystem.AddDevice<Keyboard>();
+                Assert.AreNotSame(old, _menu.Input);
+                InputSystem.QueueStateEvent(added, new KeyboardState(Key.Backquote));
+                InputSystem.Update();
+                Assert.AreEqual(0, old.Consume().Toggles);
+                Assert.AreEqual(1, _menu.Input.Consume().Toggles);
+            }
+            finally
+            {
+                InputSystem.onDeviceChange -= Replace;
+                if (added != null)
+                {
+                    InputSystem.RemoveDevice(added);
+                }
+            }
+            yield return null;
+
+            void Replace(InputDevice device, InputDeviceChange change)
+            {
+                if (device is Keyboard && change == InputDeviceChange.Added)
+                {
+                    _menu.Dispose();
+                    _menu = CreateMenu();
+                }
+            }
+        }
+
+        [UnityTest]
         public IEnumerator AThirdFingerCanTapBetweenTwoMenuTicks()
         {
             Finger(1, TouchPhase.Began);

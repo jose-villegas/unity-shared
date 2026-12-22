@@ -15,6 +15,7 @@ namespace Shared.Cheats
         private readonly MenuInput _input;
         private Touchscreen _chord;
         private uint? _lastToggle;
+        private bool _disconnected;
 
         private MenuDevices(MenuInput input)
         {
@@ -55,6 +56,7 @@ namespace Shared.Cheats
 
         private void Disconnect()
         {
+            _disconnected = true;
             InputSystem.onDeviceChange -= DeviceChanged;
             foreach (var device in InputSystem.devices)
             {
@@ -64,6 +66,11 @@ namespace Shared.Cheats
 
         private void DeviceChanged(InputDevice device, InputDeviceChange change)
         {
+            // An earlier listener can dispose the menu during this same notification.
+            if (_disconnected)
+            {
+                return;
+            }
             if (change == InputDeviceChange.Added)
             {
                 Watch(device, true);

@@ -240,7 +240,51 @@ namespace Shared.Cheats.Tests
         }
 
         [UnityTest]
-        public IEnumerator InterruptionsReleaseTheHoldAndCancelRepeatsAndDrags()
+        public IEnumerator FocusLossAndPauseKeepTheSheetAndFocusedField()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new Stage(dpi: 160);
+            var menu = stage.Menu;
+            menu.Register(new CheatRow("level", "Tools", "Level").Stepper("Level", () => 7, _ => { }));
+            menu.Open();
+            yield return Frames();
+            Submit(stage.Root.Q<Button>("Find"));
+            yield return Frames();
+            var search = stage.Root.Q<TextField>("search");
+            search.value = "Lev";
+            yield return Frames();
+            CheckField(search, "Lev");
+            var number = stage.Root.Q<IntegerField>("value");
+            number.SetValueWithoutNotify(42);
+            CheckField(number, "42");
+
+            void CheckField<T>(TextInputBaseField<T> field, string text)
+            {
+                field.Focus();
+                var focused = stage.Root.focusController.focusedElement as VisualElement;
+                Assert.IsNotNull(focused);
+                Assert.IsTrue(focused == field || field.Contains(focused));
+                var host = stage.Document.gameObject;
+                host.SendMessage("OnApplicationFocus", false);
+                CheckEdit();
+                host.SendMessage("OnApplicationFocus", true);
+                host.SendMessage("OnApplicationPause", true);
+                CheckEdit();
+                host.SendMessage("OnApplicationPause", false);
+
+                void CheckEdit()
+                {
+                    Assert.IsTrue(menu.IsOpen);
+                    Assert.IsTrue(menu.Input.Held);
+                    Assert.IsTrue(stage.Root.Contains(field));
+                    Assert.AreSame(focused, stage.Root.focusController.focusedElement);
+                    Assert.AreEqual(text, field.text);
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator InterruptionsCancelGesturesAndReleaseOnlyAClosingHold()
         {
             yield return new EnterPlayMode();
             using var stage = new Stage(dpi: 160);
@@ -257,30 +301,31 @@ namespace Shared.Cheats.Tests
             var root = stage.Root;
             var point = root.Q<Button>("more").worldBound.center;
             Touch(root, point, TouchPhase.Began);
-            Touch(root, root.Q<Slider>("value").worldBound.center, TouchPhase.Began, 1);
-            menu.Document.gameObject.SendMessage("OnApplicationPause", true);
-            Assert.AreEqual(1, releases);
-            Assert.IsFalse(menu.IsOpen);
-            menu.Document.gameObject.SendMessage("OnApplicationPause", false);
+            var track = root.Q<Slider>("value").worldBound.center;
+            Touch(root, track, TouchPhase.Began, 1);
+            menu.Document.gameObject.SendMessage("OnApplicationFocus", false);
+            Assert.AreEqual(0, releases);
+            Assert.IsTrue(menu.IsOpen);
+            menu.Document.gameObject.SendMessage("OnApplicationFocus", true);
             yield return new WaitForSecondsRealtime(0.45f);
+            Touch(root, point, TouchPhase.Ended);
+            Touch(root, track, TouchPhase.Ended, 1);
             Assert.AreEqual(0, count);
             Assert.AreEqual(0, angle);
-            menu.Open();
-            yield return Frames();
-            Touch(stage.Root, point, TouchPhase.Canceled, 1);
-            Touch(stage.Root, point, TouchPhase.Began);
-            Touch(stage.Root, point, TouchPhase.Ended);
+            Touch(root, point, TouchPhase.Began);
+            Touch(root, point, TouchPhase.Ended);
             Assert.AreEqual(1, count);
             menu.Input.Triggered(false, 3);
             menu.Close();
+            Assert.IsTrue(menu.Input.Held);
             menu.Input.Record(true, false);
-            menu.Document.gameObject.SendMessage("OnApplicationFocus", false);
-            Assert.AreEqual(2, releases);
+            menu.Document.gameObject.SendMessage("OnApplicationPause", true);
+            Assert.AreEqual(1, releases);
             Assert.IsFalse(menu.Input.SuppressTouches);
-            menu.Document.gameObject.SendMessage("OnApplicationFocus", true);
+            menu.Document.gameObject.SendMessage("OnApplicationPause", false);
             yield return Frames();
             Assert.IsFalse(menu.IsOpen);
-            Assert.AreEqual(2, releases);
+            Assert.AreEqual(1, releases);
         }
 
         [UnityTest]

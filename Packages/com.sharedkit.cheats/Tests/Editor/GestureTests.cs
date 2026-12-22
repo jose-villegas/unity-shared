@@ -74,6 +74,25 @@ namespace Shared.Cheats.Tests
         }
 
         [Test]
+        public void LegacyTouchesNeedAnEmptyPollAfterInterruption()
+        {
+            var input = new MenuInput();
+            input.Open();
+            Assert.IsTrue(input.Triggered(false, 3));
+            input.Close(10);
+            input.Interrupt();
+            Assert.IsFalse(input.Held);
+            Assert.IsFalse(input.Triggered(false, 3));
+            Assert.IsTrue(input.Triggered(true, 3));
+            Assert.IsFalse(input.SuppressTouches);
+            Assert.IsFalse(input.Triggered(false, 1));
+            Assert.IsFalse(input.Triggered(false, 3));
+            Assert.IsFalse(input.Triggered(false, 0));
+            Assert.IsTrue(input.Triggered(false, 3));
+            Assert.IsFalse(input.Triggered(false, 3));
+        }
+
+        [Test]
         public void ClosingChordKeepsTheHoldThroughTheLastLiftAndTwoMoreFrames()
         {
             var input = new MenuInput();

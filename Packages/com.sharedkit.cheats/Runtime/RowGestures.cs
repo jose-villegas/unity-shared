@@ -10,6 +10,25 @@ namespace Shared.Cheats
     {
         private const float DragThreshold = 10;
 
+        internal static void Cancel(VisualElement rows)
+        {
+            var panel = rows.panel;
+            for (var id = 0; panel != null && id < PointerId.maxPointers; id++)
+            {
+                if (panel.GetCapturingElement(id) is not VisualElement target || !rows.Contains(target))
+                {
+                    continue;
+                }
+                if (target is Button or Slider || target.GetFirstAncestorOfType<Slider>() != null)
+                {
+                    // ReleasePointer alone defers capture loss until the next pointer event.
+                    target.ReleasePointer(id);
+                    using var lost = PointerCaptureOutEvent.GetPooled(target, null, id);
+                    target.SendEvent(lost);
+                }
+            }
+        }
+
         internal static void Step(Button button, Action step)
         {
             button.clickable = new StepClick(button, step);

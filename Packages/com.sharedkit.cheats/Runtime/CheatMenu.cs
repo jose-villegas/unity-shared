@@ -78,7 +78,7 @@ namespace Shared.Cheats
             remove => _input.Opened -= value;
         }
 
-        /// <summary>Ends the hold two frames after closing and lifting the chord, immediately on interruption or teardown.</summary>
+        /// <summary>Ends the hold two frames after closing and lifting the chord, immediately if interrupted while closing or disposed.</summary>
         public event Action Closed
         {
             add => _input.Closed += value;
@@ -208,9 +208,15 @@ namespace Shared.Cheats
 
         internal void Interrupt()
         {
-            // Unmount the controls: an interrupted app may never receive pointer-up.
-            Close();
-            _previous = null;
+            // Opening Android's keyboard can cause focus loss during an edit.
+            if (_window != null)
+            {
+                RowGestures.Cancel(_window.Scroll.contentContainer);
+            }
+            if (!IsOpen)
+            {
+                _previous = null;
+            }
             _input.Interrupt();
         }
 

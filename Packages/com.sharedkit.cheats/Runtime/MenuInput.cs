@@ -10,6 +10,7 @@ namespace Shared.Cheats
         private Action _disconnect;
         private int _toggles;
         private bool _escape;
+        private bool _waitForLegacyLift;
         private int? _releaseAt;
 
         internal event Action Opened;
@@ -56,6 +57,11 @@ namespace Shared.Cheats
 
         internal bool Triggered(bool key, int touches)
         {
+            if (_waitForLegacyLift)
+            {
+                _waitForLegacyLift = touches > 0;
+                return key;
+            }
             var pressed = touches >= Fingers;
             var trigger = key || (pressed && !SuppressTouches);
             // The finger that opens the menu can land on a newly mounted action.
@@ -99,15 +105,20 @@ namespace Shared.Cheats
         {
             _toggles = 0;
             _escape = false;
+            // Legacy polling can report the same fingers after resume, even after the hold ends.
+            _waitForLegacyLift = _disconnect == null;
             SuppressTouches = false;
-            IsOpen = false;
-            EndHold();
+            if (!IsOpen)
+            {
+                EndHold();
+            }
         }
 
         internal void Release()
         {
             _disconnect?.Invoke();
             _disconnect = null;
+            IsOpen = false;
             Interrupt();
             Opened = null;
             Closed = null;
