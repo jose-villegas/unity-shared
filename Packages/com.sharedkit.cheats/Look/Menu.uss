@@ -289,8 +289,11 @@
 }
 
 .cheats .cheats-presets .cheats-option {
-    padding: 0 4px;
     margin: 0 1px;
+}
+
+.cheats .cheats-presets .cheats-face {
+    padding: 0 2px;
 }
 
 .cheats-panel > .cheats-choice, .cheats-controls {
@@ -339,17 +342,36 @@
     flex-grow: 1;
 }
 
-/* Inset the colour inside the hit box without making short sheets scroll sooner. */
-.cheats .cheats-row .cheats-button, .cheats .cheats-row .cheats-option,
-.cheats .cheats-row .cheats-steps Button, .cheats .cheats-row .cheats-choice #fold {
-    border-top-width: 3px;
-    border-bottom-width: 3px;
-    border-top-color: var(--cheats-bg);
-    border-bottom-color: var(--cheats-bg);
+.cheats .cheats-face {
+    flex-grow: 1;
+    min-height: 42px;
+    padding: 0 10px;
+    -unity-text-align: middle-center;
+    background-color: var(--cheats-control);
+    border-radius: 14px;
+    border-width: 2px;
+    border-color: transparent;
 }
 
-.cheats .cheats-row Button:focus, .cheats .cheats-row .cheats-choice #fold:focus {
+.cheats .cheats-hit:hover > .cheats-face {
+    background-color: var(--cheats-over);
+}
+
+.cheats .cheats-hit.is-selected > .cheats-face, .cheats .is-selected > .cheats-hit > .cheats-face {
+    color: var(--cheats-ink);
+    background-color: var(--cheats-gold);
+}
+
+.cheats .cheats-hit:focus > .cheats-face {
     border-color: var(--cheats-mint);
+}
+
+.cheats .cheats-hit:active > .cheats-face {
+    opacity: 0.75;
+}
+
+.cheats .cheats-hit:disabled > .cheats-face {
+    opacity: 0.5;
 }
 
 .cheats .cheats-switch {
@@ -406,10 +428,14 @@
     background-image: none;
 }
 
-.cheats .cheats-options, .cheats .cheats-choice #fold, .cheats-steps, .cheats-stepper {
+.cheats .cheats-options, .cheats-steps, .cheats-stepper {
     flex-grow: 1;
     flex-shrink: 1;
     min-width: 0;
+}
+
+.cheats .cheats-choice #fold {
+    flex-grow: 1;
 }
 
 .cheats .cheats-option, .cheats .cheats-steps Button, .cheats-inline > * {
@@ -606,7 +632,6 @@
 }
 
 .cheats .is-compact .cheats-presets .cheats-option {
-    padding: 0;
     font-size: 12px;
 }
 
@@ -640,7 +665,14 @@
 
 .cheats .is-compact .cheats-tag, .cheats .is-compact .cheats-option {
     font-size: 13px;
+}
+
+.cheats .is-compact .cheats-tag, .cheats .is-compact .cheats-option > .cheats-face {
     padding: 0 5px;
+}
+
+.cheats .is-compact .cheats-presets .cheats-face {
+    padding: 0;
 }
 
 .cheats .is-short .cheats-chart {
@@ -652,4 +684,15 @@
     border-color: var(--cheats-mint);
     border-width: 2px;
     border-radius: 10px;
+}
+
+/* Keep the inset pickable, even at the corners and while focused. */
+.cheats Button.cheats-hit, .cheats Button.cheats-hit:focus {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 3px 0;
+    border-width: 0;
+    border-radius: 0;
+    background-color: transparent;
+    opacity: 1;
 }

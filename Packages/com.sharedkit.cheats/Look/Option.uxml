@@ -1,3 +1,5 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
-    <ui:Button name="action" class="cheats-option" />
+    <ui:Button name="action" class="cheats-option cheats-hit">
+        <ui:Label name="face" class="cheats-face" picking-mode="Ignore" />
+    </ui:Button>
 </ui:UXML>

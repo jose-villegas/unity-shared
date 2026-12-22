@@ -321,7 +321,7 @@ namespace Shared.Cheats
             if (controls.childCount == 1)
             {
                 var only = controls[0];
-                var single = only is Toggle || only is Button action && action.text == row.Name ||
+                var single = only is Toggle || only is Button action && RowView.Face(action).text == row.Name ||
                     only.Q<Label>("caption")?.text == row.Name;
                 root.EnableInClassList("is-single", single);
                 root.EnableInClassList("is-presets", only.ClassListContains("cheats-presets"));

@@ -71,6 +71,8 @@ For code polling raw input, call `ContainsScreenPoint` with screen pixels measur
 
 For template replacements keep one root and the following named parts. A name can be on the root itself. Unqualified parts are `VisualElement`s. The files under `Look` show the default classes and states.
 
+Style `.cheats-face` for the rounded surface inside a transparent 48-point `.cheats-hit` button. Button, Option and Dropdown put their text in the optional `face` label, falling back to the button itself. Keep child labels non-pickable.
+
 - Sheet: `tabs`, `handle`, ScrollView `scroll`, Buttons `Find` and `Close`. Replace the children of those buttons to change the icons. Keep the 48-point targets. Tab, Tag, Button and Option: Button `action`. Search: TextField `search`, Button `clear`.
 - Group: Button `fold`, `arrow`, Labels `caption` and `count`. Row: Label `caption`, `star-slot`, `controls`. Star: Button `star`, `icon`.
 - Switch: Toggle `value`. Choice: Label `caption`, `options`. Dropdown adds Button `fold`. Inline is a container.

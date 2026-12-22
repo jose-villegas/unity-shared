@@ -35,11 +35,14 @@ namespace Shared.Cheats
             _bindings.Custom(root, bind);
         }
 
+        internal static TextElement Face(Button button) => button.Q<TextElement>("face") ?? button;
+
         internal void Button(Func<string> caption, Action run)
         {
             var button = _templates.Add(Template.Button, _parent).Q<Button>("action");
+            var face = Face(button);
             button.clicked += () => _bindings.Run(run);
-            _bindings.Watch(() => button.text = caption());
+            _bindings.Watch(() => face.text = caption());
         }
 
         internal void Switch(Func<string> caption, Func<bool> read, Action<bool> write)
@@ -92,7 +95,7 @@ namespace Shared.Cheats
             {
                 var button = _templates.Add(Template.Option, grid).Q<Button>("action");
                 var pick = index;
-                button.text = labels[pick];
+                Face(button).text = labels[pick];
                 button.clicked += () =>
                 {
                     if (dropdown)
@@ -112,7 +115,8 @@ namespace Shared.Cheats
             }
             if (read != null)
             {
-                _bindings.Watch(() => Select(grid, fold, labels, read()));
+                var face = dropdown ? Face(fold) : null;
+                _bindings.Watch(() => Select(grid, face, labels, read()));
             }
         }
 
@@ -208,7 +212,7 @@ namespace Shared.Cheats
             element.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
-        private static void Select(VisualElement grid, Button fold, IReadOnlyList<string> labels, int selected)
+        private static void Select(VisualElement grid, TextElement fold, IReadOnlyList<string> labels, int selected)
         {
             if (fold != null)
             {

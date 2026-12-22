@@ -219,10 +219,84 @@ namespace Shared.Cheats.Tests
             Submit(dropdown.Q("options").Query<Button>().ToList()[1]);
             Assert.AreEqual(1, selected);
             Assert.AreEqual(DisplayStyle.None, dropdown.Q("options").style.display.value);
-            var repeat = root.Query<Button>().ToList().Single(b => b.text == "Repeat");
+            var repeat = root.Query<Button>().ToList().Single(b => b.Q<Label>("face")?.text == "Repeat");
             Submit(repeat);
             Submit(repeat);
             Assert.AreEqual(2, presets);
+        }
+
+        [UnityTest]
+        public IEnumerator InsetFacesKeepTheFullHitAreaAndAnUnbrokenCurve()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new Stage();
+            stage.Menu.Register(new CheatRow("run", "Tools", "Run").Button(() => { }));
+            stage.Menu.Open();
+            yield return Frames();
+            var hit = stage.Root.Q<Button>(className: "cheats-button");
+            var face = hit.Q<Label>("face");
+            Assert.IsNotNull(face);
+            Assert.AreEqual("Run", face.text);
+            var box = hit.worldBound;
+            Assert.GreaterOrEqual(box.height, 47.5f);
+            Assert.AreEqual(3, face.worldBound.yMin - box.yMin, 0.5f);
+            Assert.AreEqual(3, box.yMax - face.worldBound.yMax, 0.5f);
+            Assert.AreSame(hit, hit.panel.Pick(new Vector2(box.center.x, box.yMin + 1)));
+            Assert.AreSame(hit, hit.panel.Pick(box.center));
+            Assert.AreEqual(0, hit.resolvedStyle.backgroundColor.a);
+            Assert.AreEqual(0, hit.resolvedStyle.borderTopWidth);
+            if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+            {
+                CheckCorner(stage.Menu.Panel, face);
+            }
+            hit.Focus();
+            yield return Frames();
+            Assert.AreEqual(0, hit.resolvedStyle.borderTopWidth);
+            Assert.Greater(face.resolvedStyle.borderTopColor.a, 0);
+            Assert.AreEqual(face.resolvedStyle.borderTopColor, face.resolvedStyle.borderLeftColor);
+            Assert.AreEqual(2, face.resolvedStyle.borderLeftWidth);
+            hit.SetEnabled(false);
+            yield return Frames();
+            Assert.Less(face.resolvedStyle.opacity, 1);
+        }
+
+        private static void CheckCorner(PanelSettings panel, VisualElement face)
+        {
+            var target = panel.targetTexture;
+            var scale = panel.scale;
+            var radius = Mathf.RoundToInt(face.resolvedStyle.borderTopLeftRadius * scale);
+            Assert.Greater(radius, 4);
+            var previous = RenderTexture.active;
+            var image = new Texture2D(radius + 4, radius, TextureFormat.RGB24, false);
+            try
+            {
+                RenderTexture.active = target;
+                var left = Mathf.RoundToInt(face.worldBound.xMin * scale);
+                var top = target.height - Mathf.RoundToInt(face.worldBound.yMin * scale);
+                image.ReadPixels(new Rect(left, top - radius, image.width, radius), 0, 0);
+                var outside = image.GetPixel(0, radius - 1).b;
+                var inside = image.GetPixel(radius, 0).b;
+                Assert.Greater(inside, outside);
+                // A rounded corner crosses the fill threshold only once on each scan line.
+                for (var y = 1; y < radius - 1; y++)
+                {
+                    var entered = false;
+                    for (var x = 0; x < image.width; x++)
+                    {
+                        var filled = image.GetPixel(x, y).b > (inside + outside) / 2;
+                        if (entered && !filled)
+                        {
+                            Assert.Fail($"Gap in the rounded face at {x}, {y}");
+                        }
+                        entered |= filled;
+                    }
+                }
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                Object.Destroy(image);
+            }
         }
 
         [UnityTest]
