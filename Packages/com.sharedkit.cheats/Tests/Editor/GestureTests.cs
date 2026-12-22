@@ -10,7 +10,7 @@ namespace Shared.Cheats.Tests
 {
     public sealed class GestureTests
     {
-#if ENABLE_INPUT_SYSTEM
+#if ENABLE_INPUT_SYSTEM && CHEATS_INPUT_PACKAGE
         [Test]
         public void InputAdapterIsALinkerRootEvenWhenTheGameNeverReferencesIt()
         {
@@ -71,6 +71,32 @@ namespace Shared.Cheats.Tests
             Assert.IsFalse(input.Triggered(false, 3));
             Assert.IsTrue(input.Triggered(true, 0));
             Assert.IsFalse(input.SuppressTouches);
+        }
+
+        [Test]
+        public void ClosingChordKeepsTheHoldThroughTheLastLiftAndTwoMoreFrames()
+        {
+            var input = new MenuInput();
+            var releases = 0;
+            input.Closed += () => releases++;
+            input.Open();
+            Assert.IsTrue(input.Triggered(false, 3));
+            input.Close(20);
+            foreach (var fingers in new[] { 3, 2, 1, 0 })
+            {
+                Assert.IsFalse(input.Triggered(false, fingers));
+                input.Advance(30 - fingers);
+                Assert.AreEqual(0, releases);
+            }
+            input.Advance(31);
+            Assert.AreEqual(0, releases);
+            input.Advance(32);
+            Assert.AreEqual(1, releases);
+            input.Open();
+            input.Triggered(false, 3);
+            input.Close(33);
+            input.Release();
+            Assert.AreEqual(2, releases);
         }
 
         [Test]

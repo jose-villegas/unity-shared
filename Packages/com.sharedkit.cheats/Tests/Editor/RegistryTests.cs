@@ -85,11 +85,57 @@ namespace Shared.Cheats.Tests
             var reads = 0;
             using var bindings = new Bindings(_ => errors++, null);
             bindings.Watch(() => throw new InvalidOperationException());
+            bindings.Watch(() => throw new ArgumentException());
             bindings.Watch(() => reads++);
             bindings.Refresh();
             bindings.Refresh();
-            Assert.AreEqual(1, errors);
+            Assert.AreEqual(2, errors);
             Assert.AreEqual(2, reads);
+        }
+
+        [Test]
+        public void RepeatedReadErrorsDoNotSilenceActionsOrWrites()
+        {
+            var errors = new System.Collections.Generic.List<string>();
+            using var bindings = new Bindings(errors.Add, null);
+            bindings.Watch(() => throw new InvalidOperationException("read"));
+            for (var i = 0; i < 2; i++)
+            {
+                bindings.Refresh();
+                bindings.Run(() => throw new InvalidOperationException("action"));
+                bindings.Change(() => 0, _ => throw new InvalidOperationException("write"), 1);
+            }
+            Assert.AreEqual(5, errors.Count);
+            StringAssert.Contains("action", errors[3]);
+            StringAssert.Contains("write", errors[4]);
+        }
+
+        [Test]
+        public void AFlatGraphStopsRequestingRepaintsUntilTheNextChange()
+        {
+            var history = new FrameHistory();
+            for (var i = 0; i < 80; i++)
+            {
+                history.Sample(0.02f);
+            }
+            var flat = history.Revision;
+            history.Sample(0.02f);
+            Assert.AreEqual(flat, history.Revision);
+            history.Sample(0.04f);
+            Assert.Greater(history.Revision, flat);
+        }
+
+        [Test]
+        public void LongLogEntriesMarkBothTruncations()
+        {
+            var log = new MenuLog();
+            var giant = new string('a', 100000);
+            log.Receive(giant, giant, LogType.Exception);
+            var message = log.Recent().Single();
+            Assert.LessOrEqual(message.Text.Length, 4096);
+            Assert.LessOrEqual(message.Trace.Length, 16384);
+            StringAssert.EndsWith("[truncated]", message.Text);
+            StringAssert.EndsWith("[truncated]", message.Trace);
         }
 
         [Test]

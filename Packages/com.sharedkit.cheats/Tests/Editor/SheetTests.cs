@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -76,6 +77,211 @@ namespace Shared.Cheats.Tests
             Assert.IsNotNull(root.Q<Button>("action"));
             templates.Set(Template.Button, Load<VisualTreeAsset>("Tag.uxml"));
             Assert.IsTrue(templates.Add(Template.Button, root).ClassListContains("cheats-tag"));
+        }
+
+        [UnityTest]
+        public IEnumerator IdleMenuHasNoRegisteredPanelEvenBeforeItsFirstOpen()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new Stage();
+            var initialized = typeof(PanelSettings).GetProperty("isInitialized",
+                BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            Assert.IsNotNull(initialized);
+            Assert.IsFalse((bool)initialized.GetValue(stage.Menu.Panel));
+            Assert.IsNull(stage.Document.panelSettings);
+            stage.Menu.Open();
+            Assert.IsTrue((bool)initialized.GetValue(stage.Menu.Panel));
+            stage.Menu.RestoreStars(new[] { "system.frame" });
+            string[] saved = null;
+            stage.Menu.Closed += () => saved = stage.Menu.ExportStars();
+            stage.Menu.Close();
+            yield return Frames();
+            CollectionAssert.AreEqual(new[] { "system.frame" }, saved);
+            Assert.IsTrue((bool)initialized.GetValue(stage.Menu.Panel));
+            stage.Menu.RestoreStars(Array.Empty<string>());
+            yield return Frames();
+            Assert.IsNull(stage.Document.panelSettings);
+            Assert.IsFalse((bool)initialized.GetValue(stage.Menu.Panel));
+            stage.Menu.Open();
+            stage.Menu.Close();
+            yield return Frames();
+            Assert.IsFalse((bool)initialized.GetValue(stage.Menu.Panel));
+            stage.Menu.Open();
+            stage.Menu.RestoreStars(new[] { "system.memory" });
+            stage.Menu.Dispose();
+            CollectionAssert.AreEqual(new[] { "system.memory" }, saved);
+        }
+
+        [UnityTest]
+        public IEnumerator AReadingCanRemoveItsOwnSceneWhileMountingChips()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new Stage();
+            var menu = stage.Menu;
+            var stale = 0;
+            IDisposable owner = null;
+            owner = menu.Register(Diagnostic.Reading("first", "Data", "First", () =>
+            {
+                owner.Dispose();
+                return "gone";
+            }), Diagnostic.Reading("second", "Data", "Second", () => (++stale).ToString()));
+            menu.RestoreStars(new[] { "first", "second" });
+            menu.Open();
+            Assert.DoesNotThrow(menu.Close);
+            yield return Frames();
+            Assert.AreEqual(0, stale);
+            Assert.IsFalse(stage.Document.enabled);
+        }
+
+        [UnityTest]
+        public IEnumerator InvalidatedGroupsNeverCallRemainingGetters()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new Stage();
+            var menu = stage.Menu;
+            var stale = 0;
+            IDisposable owner = null;
+            string Remove()
+            {
+                owner.Dispose();
+                return "gone";
+            }
+            string Stale() => (++stale).ToString();
+            owner = menu.Register(Diagnostic.Reading("one", "Test", "One", Remove),
+                Diagnostic.Reading("two", "Test", "Two", Stale));
+            menu.Open(MenuTab.Diagnostics);
+            yield return Frames();
+            Assert.AreEqual(0, stale);
+            owner = menu.Register(new CheatRow("one", "Test", "One").Label(Remove),
+                new CheatRow("two", "Test", "Two").Label(Stale));
+            menu.Open(MenuTab.Cheats);
+            yield return Frames();
+            Assert.AreEqual(0, stale);
+            Assert.IsNull(stage.Root.Q(className: "cheats-row"));
+            owner = menu.Register(new CheatRow("inline", "Test", "Inline").Inline(group =>
+                group.Switch(Remove, () => ++stale > 0, _ => { }).Label(Stale)));
+            yield return Frames();
+            Assert.AreEqual(0, stale);
+        }
+
+        [UnityTest]
+        public IEnumerator VerticalTouchOnStepOrSliderScrollsWithoutUsingACheat()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new Stage(dpi: 160);
+            stage.Rotate();
+            var count = 0;
+            var angle = 0f;
+            var menu = stage.Menu;
+            menu.Register(new CheatRow("mix", "Tools", "Mix")
+                .Stepper("Steps", () => count, n => count = n)
+                .Slider("Angle", 0, 100, () => angle, n => angle = n));
+            AddRows(menu);
+            menu.Open();
+            yield return Frames();
+            var root = stage.Root;
+            var scroll = root.Q<ScrollView>();
+            scroll.scrollDecelerationRate = 0;
+            var slider = root.Q<Slider>("value");
+            foreach (var target in new VisualElement[] { root.Q<Button>("more"), slider })
+            {
+                scroll.scrollOffset = Vector2.zero;
+                yield return Frames();
+                var at = target.worldBound.center;
+                Assert.IsTrue(scroll.contentViewport.worldBound.Contains(at), target.name);
+                Touch(root, at, TouchPhase.Began);
+                var usedOnDown = menu.AnyCheatUsed;
+                Touch(root, at - Vector2.up * 35, TouchPhase.Moved);
+                Touch(root, at - Vector2.up * 55, TouchPhase.Moved);
+                Touch(root, at - Vector2.up * 55, TouchPhase.Ended);
+                yield return Frames();
+                Assert.IsFalse(usedOnDown, target.name);
+                Assert.IsFalse(menu.AnyCheatUsed, target.name);
+                Assert.Greater(scroll.scrollOffset.y, 0, target.name);
+            }
+            Assert.AreEqual(0, count);
+            Assert.AreEqual(0, angle);
+            scroll.scrollOffset = Vector2.zero;
+            yield return Frames();
+            var point = slider.worldBound.center;
+            Touch(root, point, TouchPhase.Began);
+            Touch(root, point, TouchPhase.Canceled);
+            Assert.AreEqual(0, angle);
+            Touch(root, point, TouchPhase.Began);
+            Touch(root, point, TouchPhase.Ended);
+            Assert.That(angle, Is.InRange(45f, 55f));
+            Touch(root, point, TouchPhase.Began);
+            Touch(root, point + Vector2.right * 24, TouchPhase.Moved);
+            Touch(root, point + Vector2.right * 24, TouchPhase.Ended);
+            Assert.Greater(angle, 50);
+        }
+
+        [UnityTest]
+        public IEnumerator AStepClicksOnLiftOrRepeatsUntilLiftWithoutAnExtraClick()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new Stage();
+            var count = 0;
+            stage.Menu.Register(new CheatRow("n", "Tools", "N").Stepper("N", () => count, n => count = n));
+            stage.Menu.Open();
+            yield return Frames();
+            var root = stage.Root;
+            var point = root.Q<Button>("more").worldBound.center;
+            Touch(root, point, TouchPhase.Began);
+            Touch(root, point, TouchPhase.Ended);
+            Assert.AreEqual(1, count);
+            Touch(root, point, TouchPhase.Began);
+            yield return new WaitForSecondsRealtime(0.55f);
+            var held = count;
+            Touch(root, point, TouchPhase.Ended);
+            Assert.Greater(held, 1);
+            yield return new WaitForSecondsRealtime(0.15f);
+            Assert.AreEqual(held, count);
+            Touch(root, point, TouchPhase.Began);
+            Touch(root, point, TouchPhase.Canceled);
+            yield return new WaitForSecondsRealtime(0.45f);
+            Assert.AreEqual(held, count);
+            Touch(root, point, TouchPhase.Began);
+            root.CapturePointer(PointerId.touchPointerIdBase);
+            Touch(root, point, TouchPhase.Moved);
+            yield return new WaitForSecondsRealtime(0.45f);
+            Touch(root, point, TouchPhase.Ended);
+            Assert.AreEqual(held, count);
+        }
+
+        [UnityTest]
+        public IEnumerator TabOffsetsSurviveAShorterListAndAReopen()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new Stage();
+            AddRows(stage.Menu);
+            stage.Menu.Open();
+            yield return Frames();
+            stage.Root.Q<ScrollView>().scrollOffset = new Vector2(0, 270);
+            yield return Frames();
+            stage.Menu.Open(MenuTab.Log);
+            yield return Frames();
+            stage.Menu.Open(MenuTab.Cheats);
+            yield return Frames();
+            Assert.AreEqual(270, stage.Root.Q<ScrollView>().scrollOffset.y, 1);
+            stage.Menu.Close();
+            stage.Menu.Open();
+            yield return Frames();
+            Assert.AreEqual(270, stage.Root.Q<ScrollView>().scrollOffset.y, 1);
+        }
+
+        [UnityTest]
+        public IEnumerator BrokenChipBoundsWarnOnceAndLeaveTheSafeAreaAvailable()
+        {
+            yield return new EnterPlayMode();
+            var warnings = new List<string>();
+            using var stage = new Stage(() => throw new InvalidOperationException("bounds"), warnings.Add);
+            stage.Menu.RestoreStars(new[] { "system.frame" });
+            yield return new WaitForSecondsRealtime(0.6f);
+            Assert.AreEqual(1, warnings.Count);
+            StringAssert.Contains("bounds", warnings[0]);
+            var chip = stage.Root.Q(className: "cheats-chip");
+            Assert.AreEqual(stage.Root.worldBound.width, chip.parent.worldBound.width, 1);
         }
 
         [UnityTest]
@@ -313,7 +519,12 @@ namespace Shared.Cheats.Tests
             var tree = Load<VisualTreeAsset>("Label.uxml");
             var row = new Counter();
             var panel = new Counter();
-            var owner = menu.Register(new CheatRow("extra", "Tools", "Extra").Custom(tree, (_, _) => row),
+            Action mark = null;
+            var owner = menu.Register(new CheatRow("extra", "Tools", "Extra").Custom(tree, (_, used) =>
+                {
+                    mark = used;
+                    return row;
+                }),
                 Diagnostic.Panel("panel", "Panel", tree, _ => panel));
             menu.Open();
             yield return Frames();
@@ -322,6 +533,9 @@ namespace Shared.Cheats.Tests
             Submit(stage.Root.Q<Button>("Diagnostics"));
             yield return Frames();
             Assert.AreEqual(1, row.Releases);
+            Assert.IsFalse(menu.AnyCheatUsed);
+            mark();
+            Assert.IsTrue(menu.AnyCheatUsed);
             Assert.Greater(panel.Reads, 0);
             owner.Dispose();
             Assert.AreEqual(1, panel.Releases);
@@ -463,6 +677,12 @@ namespace Shared.Cheats.Tests
             Assert.IsFalse(stage.Menu.IsOpen);
         }
 
+        private static void AddRows(CheatMenu menu)
+        {
+            menu.Register(Enumerable.Range(0, 15).Select(i =>
+                new CheatRow("row" + i, "Tools", "Row " + i).Button(() => { })));
+        }
+
         private static void Touch(VisualElement root, Vector2 position, TouchPhase phase)
         {
             var touch = new Touch { fingerId = 0, position = position, rawPosition = position, phase = phase };
@@ -470,6 +690,7 @@ namespace Shared.Cheats.Tests
             {
                 TouchPhase.Began => PointerDownEvent.GetPooled(touch, EventModifiers.None),
                 TouchPhase.Moved => PointerMoveEvent.GetPooled(touch, EventModifiers.None),
+                TouchPhase.Canceled => PointerCancelEvent.GetPooled(touch, EventModifiers.None),
                 _ => PointerUpEvent.GetPooled(touch, EventModifiers.None)
             };
             root.panel.visualTree.SendEvent(pointer);
@@ -507,16 +728,16 @@ namespace Shared.Cheats.Tests
             private readonly RenderTexture _landscape = new(1334, 750, 24);
             private readonly RenderTexture _portrait = new(750, 1334, 24);
 
-            internal Stage(Func<Rect> area = null)
-            {
-                Menu = CheatMenu.Create(Load<CheatSkin>("Default.asset"),
-                    new CheatOptions { Dpi = 326, UiPercent = 130, ChipArea = area });
-                Menu.Panel.targetTexture = _landscape;
-            }
-
             internal CheatMenu Menu { get; }
             internal UIDocument Document => Menu.Document;
             internal VisualElement Root => Document.rootVisualElement;
+
+            internal Stage(Func<Rect> area = null, Action<string> warn = null, int dpi = 326)
+            {
+                Menu = CheatMenu.Create(Load<CheatSkin>("Default.asset"),
+                    new CheatOptions { Dpi = dpi, UiPercent = 130, ChipArea = area, Log = warn });
+                Menu.Panel.targetTexture = _landscape;
+            }
 
             public void Dispose()
             {

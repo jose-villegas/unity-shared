@@ -13,16 +13,16 @@ namespace Shared.Cheats
             internal readonly LogType Type;
             internal readonly int Id;
 
+            internal bool Error => Type is LogType.Exception or LogType.Error or LogType.Assert;
+            internal string Details => string.IsNullOrEmpty(Trace) ? Text : Text + "\n" + Trace;
+
             internal Message(string text, string trace, LogType type, int id)
             {
-                Text = text;
-                Trace = trace;
+                Text = Limit(text, 4096);
+                Trace = Limit(trace, 16384);
                 Type = type;
                 Id = id;
             }
-
-            internal bool Error => Type is LogType.Exception or LogType.Error or LogType.Assert;
-            internal string Details => string.IsNullOrEmpty(Trace) ? Text : Text + "\n" + Trace;
         }
 
         private const int Capacity = 100;
@@ -31,6 +31,7 @@ namespace Shared.Cheats
         private int _count;
 
         internal int Revision { get; private set; }
+        internal int OldestId => Revision - _count + 1;
         internal Action<string> Copy { get; set; } = text => GUIUtility.systemCopyBuffer = text;
 
         internal void Receive(string text, string trace, LogType type)
@@ -53,6 +54,17 @@ namespace Shared.Cheats
                     }
                 }
             }
+        }
+
+        private static string Limit(string text, int length)
+        {
+            const string mark = "… [truncated]";
+            if (text == null || text.Length <= length)
+            {
+                return text;
+            }
+            var end = length - mark.Length;
+            return text.Substring(0, char.IsHighSurrogate(text[end - 1]) ? end - 1 : end) + mark;
         }
     }
 }

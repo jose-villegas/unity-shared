@@ -12,6 +12,9 @@ namespace Shared.Cheats
         private readonly float[] _samples = new float[40];
         private int _head;
         private int _count;
+        private int _same;
+
+        internal int Revision { get; private set; }
 
         internal MenuEntry[] Readings()
         {
@@ -33,12 +36,23 @@ namespace Shared.Cheats
 
         internal void Sample(float seconds)
         {
-            if (seconds > 0)
+            if (!(seconds > 0))
             {
-                _samples[_head] = seconds;
-                _head = (_head + 1) % _samples.Length;
-                _count = Math.Min(_count + 1, _samples.Length);
+                return;
             }
+            if (_samples[(_head + _samples.Length - 1) % _samples.Length] != seconds)
+            {
+                _same = 0;
+            }
+            if (_same == _samples.Length)
+            {
+                return;
+            }
+            _same++;
+            _samples[_head] = seconds;
+            _head = (_head + 1) % _samples.Length;
+            _count = Math.Min(_count + 1, _samples.Length);
+            Revision++;
         }
 
         internal void Draw(MeshGenerationContext context)

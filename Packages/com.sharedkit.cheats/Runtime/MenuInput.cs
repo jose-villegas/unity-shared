@@ -6,9 +6,11 @@ namespace Shared.Cheats
     internal sealed class MenuInput
     {
         private const int Fingers = 3;
-        internal static Func<(bool Key, int Touches)> ReadDevice;
-        private bool _chord;
-        private int _releaseAt;
+        internal static Func<MenuInput, Action> Listen;
+        private Action _disconnect;
+        private int _toggles;
+        private bool _escape;
+        private int? _releaseAt;
 
         internal event Action Opened;
         internal event Action Closed;
@@ -16,33 +18,43 @@ namespace Shared.Cheats
         internal bool Held { get; private set; }
         internal bool SuppressTouches { get; private set; }
 
-        internal bool Triggered()
+        internal void Connect() => _disconnect = Listen?.Invoke(this);
+
+        internal void Record(bool toggle, bool escape)
         {
-            if (ReadDevice != null)
+            if (toggle)
             {
-                var (key, touches) = ReadDevice();
-                return Triggered(key, touches);
+                _toggles++;
             }
+            _escape |= escape;
+        }
+
+        internal (int Toggles, bool Escape) Consume()
+        {
 #if ENABLE_LEGACY_INPUT_MANAGER
-            var count = 0;
-            for (var i = 0; i < Input.touchCount && count < Fingers; i++)
+            if (_disconnect == null)
             {
-                if (Input.GetTouch(i).phase is not (TouchPhase.Ended or TouchPhase.Canceled))
+                var count = 0;
+                for (var i = 0; i < Input.touchCount && count < Fingers; i++)
                 {
-                    count++;
+                    if (Input.GetTouch(i).phase is not (TouchPhase.Ended or TouchPhase.Canceled))
+                    {
+                        count++;
+                    }
                 }
+                Record(Triggered(Input.GetKeyDown(KeyCode.BackQuote), count), Input.GetKeyDown(KeyCode.Escape));
             }
-            return Triggered(Input.GetKeyDown(KeyCode.BackQuote), count);
-#else
-            return false;
 #endif
+            var pending = (_toggles, _escape);
+            _toggles = 0;
+            _escape = false;
+            return pending;
         }
 
         internal bool Triggered(bool key, int touches)
         {
             var pressed = touches >= Fingers;
-            var trigger = key || (pressed && !_chord);
-            _chord = pressed;
+            var trigger = key || (pressed && !SuppressTouches);
             // The finger that opens the menu can land on a newly mounted action.
             SuppressTouches = pressed || SuppressTouches && touches > 0;
             return trigger;
@@ -63,13 +75,18 @@ namespace Shared.Cheats
             if (IsOpen)
             {
                 IsOpen = false;
-                _releaseAt = frame + 2;
+                _releaseAt = SuppressTouches ? null : frame + 2;
             }
         }
 
         internal void Advance(int frame)
         {
-            if (Held && !IsOpen && frame >= _releaseAt)
+            if (!Held || IsOpen || SuppressTouches)
+            {
+                return;
+            }
+            _releaseAt ??= frame + 2;
+            if (frame >= _releaseAt)
             {
                 EndHold();
             }
@@ -77,6 +94,8 @@ namespace Shared.Cheats
 
         internal void Release()
         {
+            _disconnect?.Invoke();
+            _disconnect = null;
             IsOpen = false;
             EndHold();
             Opened = null;

@@ -28,6 +28,7 @@ namespace Shared.Cheats
         private bool _finding;
         private (Template Kind, string Id)? _focus;
         private int _logRevision;
+        private int _version;
         private bool _dirty;
         private bool _disposed;
 
@@ -52,6 +53,7 @@ namespace Shared.Cheats
 
         internal void Detach()
         {
+            _version++;
             if (_window != null)
             {
                 _offsets[(int)_tab] = _window.Scroll.scrollOffset;
@@ -77,9 +79,17 @@ namespace Shared.Cheats
             }
             _list = new VisualElement();
             _list.AddToClassList("cheats-rows");
-            scroll.Add(_list);
+            var list = _list;
+            list.RegisterCallback<GeometryChangedEvent>(Restore);
+            scroll.Add(list);
             Rebuild();
-            scroll.schedule.Execute(() => scroll.scrollOffset = _offsets[(int)tab]);
+
+            void Restore(GeometryChangedEvent evt)
+            {
+                list.UnregisterCallback<GeometryChangedEvent>(Restore);
+                // The old tab's scroller limits can still apply before this layout pass.
+                list.schedule.Execute(() => scroll.scrollOffset = _offsets[(int)tab]);
+            }
         }
 
         internal void ToggleSearch(Action<MenuTab> select)
@@ -107,8 +117,9 @@ namespace Shared.Cheats
 
         internal void Invalidate()
         {
-            Unbind();
+            _version++;
             _dirty = true;
+            Unbind();
         }
 
         internal void Tick(bool refresh)
@@ -148,31 +159,34 @@ namespace Shared.Cheats
 
         private void Rebuild()
         {
+            var version = ++_version;
             _dirty = false;
             Unbind();
+            if (version != _version)
+            {
+                return;
+            }
             _list.Clear();
             if (_window == null)
             {
-                foreach (var reading in _entries.Items.OfType<ReadingEntry>().Where(_entries.Starred))
-                {
-                    Reading(reading, true);
-                }
+                Mount(_entries.Items.OfType<ReadingEntry>().Where(_entries.Starred), version);
                 return;
             }
             switch (_tab)
             {
                 case MenuTab.Cheats:
-                    Cheats();
+                    Cheats(version);
                     break;
                 case MenuTab.Diagnostics:
-                    Diagnostics();
+                    Groups(_entries.Items.Where(item => item is not CheatRow).GroupBy(item => item.Section)
+                        .OrderBy(group => group.Key == "System" ? 1 : 0), version);
                     break;
                 case MenuTab.Log:
                     _messages.Clear();
                     Messages();
                     break;
             }
-            if (_focus.HasValue)
+            if (version == _version && _focus.HasValue)
             {
                 _window.Activate(_tab, _finding);
                 _focus = null;
@@ -207,7 +221,7 @@ namespace Shared.Cheats
             };
         }
 
-        private void Cheats()
+        private void Cheats(int version)
         {
             if (_finding)
             {
@@ -220,16 +234,9 @@ namespace Shared.Cheats
                 return;
             }
             var favourites = matches.Where(_entries.Starred).ToList();
-            favourites.ForEach(Cheat);
-            foreach (var group in matches.Except(favourites).GroupBy(row => row.Section))
+            if (Mount(favourites, version))
             {
-                if (Group(group.Key, group.Key, group.Count()))
-                {
-                    foreach (var row in group)
-                    {
-                        Cheat(row);
-                    }
-                }
+                Groups(matches.Except(favourites).GroupBy(row => row.Section), version);
             }
         }
 
@@ -346,33 +353,45 @@ namespace Shared.Cheats
             };
         }
 
-        private void Diagnostics()
+        private void Groups(IEnumerable<IGrouping<string, MenuEntry>> groups, int version)
         {
-            var groups = _entries.Items.Where(item => item is not CheatRow).GroupBy(item => item.Section)
-                .OrderBy(group => group.Key == "System" ? 1 : 0);
             foreach (var group in groups)
             {
-                if (!Group(group.Key, group.Key, group.Count()))
+                if (Group(group.Key, group.Key, group.Count()) && !Mount(group, version))
                 {
-                    continue;
+                    return;
                 }
-                foreach (var item in group)
+            }
+        }
+
+        private bool Mount(IEnumerable<MenuEntry> entries, int version)
+        {
+            foreach (var item in entries)
+            {
+                switch (item)
                 {
-                    if (item is ReadingEntry reading)
-                    {
-                        Reading(reading, false);
-                    }
-                    else if (item is PanelEntry panel)
-                    {
+                    case CheatRow row:
+                        Cheat(row);
+                        break;
+                    case ReadingEntry reading:
+                        Reading(reading, _window == null);
+                        break;
+                    case PanelEntry panel:
                         var binding = Bind(null);
                         var host = new VisualElement();
                         host.AddToClassList("cheats-panel");
                         _list.Add(host);
                         binding.Invoke(() => panel.Bind(new RowView(_templates, host, binding)));
                         binding.Refresh();
-                    }
+                        break;
+                }
+                // A binder or initial getter can remove the very collection being enumerated.
+                if (version != _version)
+                {
+                    return false;
                 }
             }
+            return true;
         }
 
         private void Reading(ReadingEntry entry, bool chip)
@@ -391,11 +410,15 @@ namespace Shared.Cheats
             root.Q<Label>("caption").text = entry.Name;
             var binding = Bind(null);
             var text = new StringBuilder(64);
+            var version = _version;
             binding.Watch(() =>
             {
                 text.Clear();
                 entry.Write(text);
-                value.SetText(text);
+                if (version == _version)
+                {
+                    value.SetText(text);
+                }
             });
             if (entry.Id == FrameHistory.Id)
             {
@@ -404,7 +427,15 @@ namespace Shared.Cheats
                 {
                     var graph = _templates.Add(Template.Graph, _list).Q("graph");
                     graph.generateVisualContent += _history.Draw;
-                    binding.Watch(graph.MarkDirtyRepaint);
+                    var revision = _history.Revision;
+                    binding.Watch(() =>
+                    {
+                        if (revision != _history.Revision)
+                        {
+                            revision = _history.Revision;
+                            graph.MarkDirtyRepaint();
+                        }
+                    });
                 }
             }
             binding.Refresh();
@@ -434,6 +465,15 @@ namespace Shared.Cheats
             {
                 _list.Clear();
             }
+            for (var i = _list.childCount - 1; i >= 0; i--)
+            {
+                var id = (int)_list[i].userData;
+                if (id < _log.OldestId)
+                {
+                    _messages.Remove(id);
+                    _list.RemoveAt(i);
+                }
+            }
             var index = 0;
             foreach (var message in _log.Recent())
             {
@@ -447,11 +487,6 @@ namespace Shared.Cheats
                     _list.Insert(index, item);
                 }
                 index++;
-            }
-            while (_list.childCount > index)
-            {
-                _messages.Remove((int)_list[index].userData);
-                _list.RemoveAt(index);
             }
             if (_list.childCount == 0)
             {

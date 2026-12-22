@@ -6,8 +6,27 @@ namespace Shared.Cheats
 {
     public enum Template
     {
-        Sheet, Tab, Search, Group, Tag, Row, Star, Inline, Button, Switch, Choice, Option, Dropdown,
-        Stepper, Slider, Band, Label, Reading, Chip, Graph, Message
+        Sheet = 0,
+        Tab = 1,
+        Search = 2,
+        Group = 3,
+        Tag = 4,
+        Row = 5,
+        Star = 6,
+        Inline = 7,
+        Button = 8,
+        Switch = 9,
+        Choice = 10,
+        Option = 11,
+        Dropdown = 12,
+        Stepper = 13,
+        Slider = 14,
+        Band = 15,
+        Label = 16,
+        Reading = 17,
+        Chip = 18,
+        Graph = 19,
+        Message = 20
     }
 
     internal sealed class Templates

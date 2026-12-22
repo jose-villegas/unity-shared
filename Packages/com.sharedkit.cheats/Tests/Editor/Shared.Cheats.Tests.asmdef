@@ -10,6 +10,13 @@
     "overrideReferences": true,
     "precompiledReferences": ["nunit.framework.dll"],
     "autoReferenced": false,
+    "versionDefines": [
+        {
+            "name": "com.unity.inputsystem",
+            "expression": "1.0.0",
+            "define": "CHEATS_INPUT_PACKAGE"
+        }
+    ],
     "defineConstraints": [
         "UNITY_INCLUDE_TESTS",
         "UNITY_ENABLE_CHECKS || CHEATS_IN_RELEASE"

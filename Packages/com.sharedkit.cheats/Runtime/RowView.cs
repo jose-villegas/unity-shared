@@ -24,6 +24,10 @@ namespace Shared.Cheats
             var view = new RowView(_templates, line, _bindings);
             foreach (var control in controls)
             {
+                if (_bindings.Disposed)
+                {
+                    return;
+                }
                 control(view);
             }
         }
@@ -42,7 +46,7 @@ namespace Shared.Cheats
             var button = _templates.Add(Template.Button, _parent).Q<Button>("action");
             var face = Face(button);
             button.clicked += () => _bindings.Run(run);
-            _bindings.Watch(() => face.text = caption());
+            _bindings.Watch(() => Text(face, caption()));
         }
 
         internal void Switch(Func<string> caption, Func<bool> read, Action<bool> write)
@@ -51,15 +55,22 @@ namespace Shared.Cheats
             toggle.RegisterValueChangedCallback(evt => _bindings.Change(read, write, evt.newValue));
             _bindings.Watch(() =>
             {
-                toggle.label = caption();
-                toggle.SetValueWithoutNotify(read());
+                var name = caption();
+                if (toggle.label != name)
+                {
+                    toggle.label = name;
+                }
+                if (!_bindings.Disposed)
+                {
+                    Sync(toggle, read());
+                }
             });
         }
 
         internal void Label(Func<string> read)
         {
             var label = _templates.Add(Template.Label, _parent).Q<Label>("text");
-            _bindings.Watch(() => label.text = read());
+            _bindings.Watch(() => Text(label, read()));
         }
 
         internal void Choices(string caption, IReadOnlyList<string> labels, Func<int> read, Action<int> select, bool dropdown)
@@ -129,7 +140,7 @@ namespace Shared.Cheats
             field.RegisterValueChangedCallback(evt =>
             {
                 var value = Mathf.Clamp(evt.newValue, min, max);
-                field.SetValueWithoutNotify(value);
+                Sync(field, value);
                 _bindings.Change(read, write, value);
             });
             Step(root.Q<Button>("less"), -1);
@@ -139,17 +150,18 @@ namespace Shared.Cheats
                 var focus = field.panel?.focusController.focusedElement as VisualElement;
                 if (focus == null || focus != field && !field.Contains(focus))
                 {
-                    field.SetValueWithoutNotify(read());
+                    Sync(field, read());
                 }
             });
 
             void Step(Button button, int amount)
             {
-                button.clickable = new Clickable(() => _bindings.Invoke(() =>
+                RowGestures.Step(button, () => _bindings.Invoke(Apply));
+                void Apply()
                 {
                     var value = Math.Max(min, Math.Min(max, (long)read() + amount));
                     _bindings.Change(read, write, (int)value);
-                }), 350, 70);
+                }
             }
         }
 
@@ -161,20 +173,22 @@ namespace Shared.Cheats
             var value = root.Q<Label>("amount");
             slider.lowValue = min;
             slider.highValue = max;
+            RowGestures.Slide(slider);
             var held = false;
+            var shown = float.NaN;
             slider.RegisterCallback<PointerCaptureEvent>(_ => held = true, TrickleDown.TrickleDown);
             slider.RegisterCallback<PointerCaptureOutEvent>(_ => held = false, TrickleDown.TrickleDown);
             slider.RegisterValueChangedCallback(evt =>
             {
-                value.SetText(evt.newValue, "0.##");
+                Display(evt.newValue);
                 _bindings.Change(read, write, evt.newValue);
             });
             _bindings.Watch(() =>
             {
                 if (!held)
                 {
-                    slider.SetValueWithoutNotify(read());
-                    value.SetText(slider.value, "0.##");
+                    Sync(slider, read());
+                    Display(slider.value);
                 }
             });
             var track = root.Q("bands");
@@ -191,12 +205,37 @@ namespace Shared.Cheats
                 }
             }
 
+            void Display(float number)
+            {
+                if (!shown.Equals(number))
+                {
+                    shown = number;
+                    value.SetText(number, "0.##");
+                }
+            }
+
             void Paint(float first, float last, Color tint)
             {
                 var range = _templates.Add(Template.Band, track);
                 range.style.left = Length.Percent(100 * Mathf.InverseLerp(min, max, first));
                 range.style.right = Length.Percent(100 * (1 - Mathf.InverseLerp(min, max, last)));
                 range.style.backgroundColor = tint;
+            }
+        }
+
+        private static void Sync<T>(BaseField<T> field, T value)
+        {
+            if (!EqualityComparer<T>.Default.Equals(field.value, value))
+            {
+                field.SetValueWithoutNotify(value);
+            }
+        }
+
+        private static void Text(TextElement element, string value)
+        {
+            if (element.text != value)
+            {
+                element.text = value;
             }
         }
 
@@ -216,11 +255,14 @@ namespace Shared.Cheats
         {
             if (fold != null)
             {
-                fold.text = selected >= 0 && selected < labels.Count ? labels[selected] : "Choose";
+                Text(fold, selected >= 0 && selected < labels.Count ? labels[selected] : "Choose");
             }
             for (var i = 0; i < grid.childCount; i++)
             {
-                grid[i].EnableInClassList("is-selected", i == selected);
+                if (grid[i].ClassListContains("is-selected") != (i == selected))
+                {
+                    grid[i].EnableInClassList("is-selected", i == selected);
+                }
             }
         }
     }

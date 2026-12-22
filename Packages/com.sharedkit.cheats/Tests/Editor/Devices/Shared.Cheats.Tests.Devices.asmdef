@@ -1,0 +1,22 @@
+{
+    "name": "Shared.Cheats.Tests.Devices",
+    "rootNamespace": "Shared.Cheats.Tests",
+    "references": ["Shared.Cheats", "Unity.InputSystem", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "includePlatforms": ["Editor"],
+    "overrideReferences": true,
+    "precompiledReferences": ["nunit.framework.dll"],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS",
+        "UNITY_ENABLE_CHECKS || CHEATS_IN_RELEASE",
+        "ENABLE_INPUT_SYSTEM",
+        "CHEATS_INPUT_PACKAGE"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.inputsystem",
+            "expression": "1.0.0",
+            "define": "CHEATS_INPUT_PACKAGE"
+        }
+    ]
+}

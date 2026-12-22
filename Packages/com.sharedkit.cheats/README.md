@@ -4,7 +4,7 @@ A UI Toolkit developer menu for Unity 6000.6. Press backquote or put three finge
 
 ## Build setup
 
-The assemblies require `UNITY_ENABLE_CHECKS` or `CHEATS_IN_RELEASE`. Select the **Checked** managed code variant for development: the Development Build checkbox alone is insufficient. Define `CHEATS_IN_RELEASE` only in builds that should include developer controls. The optional Input System adapter requires both the package and `ENABLE_INPUT_SYSTEM`. Legacy input works without it.
+Unity enables `UNITY_ENABLE_CHECKS` in the Editor and in players using the **Checked** managed code variant. The Development Build checkbox alone is insufficient. A Release player omits the menu unless you explicitly add `CHEATS_IN_RELEASE` to Scripting Define Symbols. The optional adapter requires `ENABLE_INPUT_SYSTEM` and `CHEATS_INPUT_PACKAGE` (set automatically for Input System 1.0 or later). `ENABLE_LEGACY_INPUT_MANAGER` enables the fallback.
 
 On an existing game component, guard the serialized field, menu lifetime and registrations together:
 
@@ -12,6 +12,7 @@ On an existing game component, guard the serialized field, menu lifetime and reg
 #if UNITY_ENABLE_CHECKS || CHEATS_IN_RELEASE
 [UnityEngine.SerializeField] private Shared.Cheats.CheatSkin skin;
 private Shared.Cheats.CheatMenu menu;
+private System.IDisposable scene;
 #endif
 ```
 
@@ -23,15 +24,18 @@ For your own look, use **Create → Cheats → Skin**, set Defaults to `Look/Def
 
 ## Register controls
 
-Create one menu on the main thread in Play Mode. Keep the menu for the life of the game and dispose each registration when its owner leaves. A batch needs unique, stable IDs. The four built-in readings use `system.frame`, `system.memory`, `system.build` and `system.device`.
+Create one menu on the main thread in Play Mode. Guard `using Shared.Cheats;` and the following code with the same defines as the fields. In your startup method:
 
 ```csharp
-using Shared.Cheats;
-
-var menu = CheatMenu.Create(skin, new CheatOptions { UiPercent = 115 });
+menu = CheatMenu.Create(skin, new CheatOptions { UiPercent = 115 });
 menu.Opened += HoldInput;
 menu.Closed += ReleaseInput;
-var scene = menu.Register(
+```
+
+Register each scene when it loads. A batch needs unique, stable IDs. The four built-in readings use `system.frame`, `system.memory`, `system.build` and `system.device`.
+
+```csharp
+scene = menu.Register(
     new CheatRow("restart", "Run", "Restart", "test").Button(Restart),
     new CheatRow("step", "Run", "Advance", "test", "clock")
         .Stepper("Steps", () => steps, n => steps = n, 1, 100)
@@ -39,21 +43,23 @@ var scene = menu.Register(
     Diagnostic.Reading("count", "Scene", "Objects", text => text.Append(count)),
     Diagnostic.Overlay("paths", "Scene", "Paths", new[] { "Off", "All" },
         () => mode, SetMode));
-
-// At scene unload:
-scene.Dispose();
-// At shutdown:
-menu.Dispose();
 ```
 
-The magnifier opens search and tags. Search matches a row's name and combines with one tag. Press the magnifier again to clear the filter and hide the field. Starred actions come first. Star a reading to keep it on screen as a non-interactive chip while closed. `ExportStars()` returns a copy of the IDs. `RestoreStars(ids)` replaces them, even before a scene registers. The package saves nothing.
+Dispose the registration on scene unload. Keep the menu until shutdown:
+
+```csharp
+private void UnloadScene() => scene?.Dispose();
+private void OnDestroy() => menu?.Dispose();
+```
+
+The magnifier opens search and tags. Search matches a row's name and combines with one tag. Press the magnifier again to clear the filter and hide the field. Starred actions come first. Star a reading to keep it on screen as a non-interactive chip while closed. The package saves nothing. For persistent stars call `menu.RestoreStars(savedIds)` at startup, even before scenes register. Save a copy in the game's own store with `menu.Closed += () => SaveStars(menu.ExportStars());`.
 
 - Chain controls to stack them. Use `.Inline(line => line.Button(...).Switch(...))` to share a wrapping line. Buttons, switches and labels can take live captions.
 - `Choice` and `Dropdown` read and set a selected index. `Buttons` runs an action by index on **every** press. Use it for presets that can be repeated.
 - `Stepper` supports signed integers, delayed text entry and press-and-hold. `Slider` takes optional `SliderBand` ranges in the same units; a reversed range wraps across the endpoints.
 - `AnyCheatUsed` sticks after a cheat action or changed cheat value. Opening, filtering, starring, overlays, diagnostics and the log leave it alone. For visit telemetry use `Opened`.
 - The menu refreshes the active tab or pins four times per unscaled second. A reading can return existing text or append to a reused `StringBuilder`. Avoid costly work in getters. The frame graph collects samples while its reading or chip is shown. Guides mark 16.7 and 33.3 ms; frames slower than 60 Hz use the warning colour.
-- The log keeps the last 100 main-thread Unity messages. Errors appear first. Expand a message to see its trace, or copy both. Use `CheatOptions.Log` to route package warnings.
+- The log keeps the last 100 main-thread Unity messages. Errors appear first. Expand a message to see its trace, or copy both. Long messages and traces end in `[truncated]` at 4,096 and 16,384 characters respectively. Use `CheatOptions.Log` to route package warnings.
 
 ## Input ownership
 
@@ -61,7 +67,7 @@ The menu uses the active input backend (Input System when both are enabled) and 
 
 To keep pins clear of your HUD, set `CheatOptions.ChipArea` to return the free area in normalized screen coordinates from the top left. For example, `() => new Rect(0.25f, 0.1f, 0.75f, 0.9f)` reserves the left quarter and top tenth. This area is intersected with the safe area when chips refresh.
 
-`IsOpen` follows the sheet immediately. `Opened` begins a hold: cancel existing drags, pinch gestures and pointer captures there. `Closed` ends that hold two frames after dismissal, even when paused. Reopening in that interval keeps the hold. Disposal releases it immediately. The game decides what to pause and which inputs stay available. Set `FocusedElement` to return the current game focus for restoration after the hold.
+`IsOpen` follows the sheet immediately. `Opened` begins a hold: cancel existing drags, pinch gestures and pointer captures there. On dismissal the menu waits for every finger of a toggle gesture to lift, then waits two more frames before `Closed`, even when paused. Reopening keeps the hold. Disposal releases it immediately. The game decides what to pause and which inputs stay available. Set `FocusedElement` to return the current game focus for restoration after the hold.
 
 For code polling raw input, call `ContainsScreenPoint` with screen pixels measured from the bottom left. Remember where a press began. Ignore a sheet press until it ends, even if it leaves the sheet. Cancel a game stroke if it enters the sheet or triggers a toggle, and wait for a fresh press.
 

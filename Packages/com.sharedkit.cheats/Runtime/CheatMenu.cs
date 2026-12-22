@@ -28,7 +28,24 @@ namespace Shared.Cheats
         private double _nextRead;
         private bool _disposed;
         private bool _changed;
+        private bool _warnedArea;
         private int _uiPercent;
+
+        public bool IsOpen => _input.IsOpen;
+        public bool AnyCheatUsed { get; private set; }
+        public PanelSettings Panel { get; }
+        internal UIDocument Document { get; }
+        internal MenuLog Log { get; } = new();
+
+        public int UiPercent
+        {
+            get => _uiPercent;
+            set
+            {
+                _uiPercent = Mathf.Clamp(value, 100, 130);
+                _nextRead = 0;
+            }
+        }
 
         private CheatMenu(CheatOptions options, PanelSettings panel, StyleSheet[] styles, Templates templates)
         {
@@ -47,9 +64,9 @@ namespace Shared.Cheats
             Object.DontDestroyOnLoad(go);
             Document = go.AddComponent<UIDocument>();
             Document.enabled = false;
-            Document.panelSettings = Panel;
             _host = go.AddComponent<CheatHost>();
             _host.Owner = this;
+            _input.Connect();
             go.SetActive(true);
             Application.logMessageReceived += Log.Receive;
         }
@@ -60,27 +77,11 @@ namespace Shared.Cheats
             remove => _input.Opened -= value;
         }
 
-        /// <summary>Ends the input hold two frames after closing, or immediately on teardown.</summary>
+        /// <summary>Ends the hold two frames after closing and lifting the chord, or immediately on teardown.</summary>
         public event Action Closed
         {
             add => _input.Closed += value;
             remove => _input.Closed -= value;
-        }
-
-        public bool IsOpen => _input.IsOpen;
-        public bool AnyCheatUsed { get; private set; }
-        public PanelSettings Panel { get; }
-        internal UIDocument Document { get; }
-        internal MenuLog Log { get; } = new();
-
-        public int UiPercent
-        {
-            get => _uiPercent;
-            set
-            {
-                _uiPercent = Mathf.Clamp(value, 100, 130);
-                _nextRead = 0;
-            }
         }
 
         public void Dispose()
@@ -97,16 +98,23 @@ namespace Shared.Cheats
                 Object.Destroy(_host.gameObject);
             }
             _content.Dispose();
-            _entries.Dispose();
             if (Document != null)
             {
-                Document.enabled = false;
+                DetachPanel();
             }
             _window = null;
             _chips = null;
             _previous = null;
             Object.Destroy(Panel);
-            _input.Release();
+            try
+            {
+                // Closed handlers can still export the final set of stars.
+                _input.Release();
+            }
+            finally
+            {
+                _entries.Dispose();
+            }
         }
 
         /// <summary>Use when applying game settings to all documents except this self-scaling panel.</summary>
@@ -220,9 +228,14 @@ namespace Shared.Cheats
 
         private void CheckInput()
         {
-            if (_input.Triggered())
+            var (toggles, escape) = _input.Consume();
+            for (var i = 0; i < toggles && !_disposed; i++)
             {
                 Toggle();
+            }
+            if (escape && IsOpen && _window?.Sheet.focusController?.focusedElement == null)
+            {
+                Close();
             }
             if (!_input.Held)
             {
@@ -261,6 +274,12 @@ namespace Shared.Cheats
             _content.Invalidate();
         }
 
+        private void DetachPanel()
+        {
+            Document.enabled = false;
+            Document.panelSettings = null;
+        }
+
         private void Present()
         {
             _content.Detach();
@@ -269,9 +288,11 @@ namespace Shared.Cheats
             _changed = false;
             if (!IsOpen && !_entries.HasChips)
             {
-                Document.enabled = false;
+                DetachPanel();
                 return;
             }
+            // Assigning panelSettings registers a runtime panel even on a disabled document.
+            Document.panelSettings = Panel;
             Document.enabled = true;
             var root = Document.rootVisualElement;
             root.Clear();
@@ -356,7 +377,7 @@ namespace Shared.Cheats
             var area = layout.Safe;
             if (_options.ChipArea != null)
             {
-                var room = _options.ChipArea();
+                var room = ChipArea();
                 var size = pixels / layout.Scale;
                 var min = Vector2.Max(area.min, room.min * size);
                 var max = Vector2.Min(area.max, room.max * size);
@@ -366,6 +387,23 @@ namespace Shared.Cheats
             {
                 _chipArea = area;
                 SheetWindow.Place(_chips, area);
+            }
+        }
+
+        private Rect ChipArea()
+        {
+            try
+            {
+                return _options.ChipArea();
+            }
+            catch (Exception exception)
+            {
+                if (!_warnedArea)
+                {
+                    _warnedArea = true;
+                    _options.Log("ChipArea: " + exception);
+                }
+                return new Rect(0, 0, 1, 1);
             }
         }
     }

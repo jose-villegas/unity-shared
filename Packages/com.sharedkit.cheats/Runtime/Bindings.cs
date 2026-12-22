@@ -11,7 +11,9 @@ namespace Shared.Cheats
         private readonly Action<string> _warn;
         private readonly Action _used;
         private bool _disposed;
-        private bool _failed;
+        private HashSet<Action> _failedReads;
+
+        internal bool Disposed => _disposed;
 
         internal Bindings(Action<string> warn, Action used)
         {
@@ -27,6 +29,7 @@ namespace Shared.Cheats
             }
             _disposed = true;
             _refresh.Clear();
+            _failedReads = null;
             foreach (var binding in _custom)
             {
                 try
@@ -43,6 +46,7 @@ namespace Shared.Cheats
 
         internal void Custom(VisualElement root, Func<VisualElement, Action, ICheatBinding> bind)
         {
+            // An action may close or rebuild the sheet before it reports success.
             var binding = bind(root, MarkUsed);
             if (_disposed)
             {
@@ -64,7 +68,7 @@ namespace Shared.Cheats
         {
             for (var i = 0; i < _refresh.Count; i++)
             {
-                Invoke(_refresh[i]);
+                Invoke(_refresh[i], true);
             }
         }
 
@@ -99,7 +103,7 @@ namespace Shared.Cheats
             }
         }
 
-        internal void Invoke(Action action)
+        internal void Invoke(Action action, bool refreshing = false)
         {
             if (_disposed)
             {
@@ -111,25 +115,15 @@ namespace Shared.Cheats
             }
             catch (Exception exception)
             {
-                Report(exception);
+                if (!refreshing || (_failedReads ??= new HashSet<Action>()).Add(action))
+                {
+                    Report(exception);
+                }
             }
         }
 
-        private void MarkUsed()
-        {
-            if (!_disposed)
-            {
-                _used?.Invoke();
-            }
-        }
+        private void MarkUsed() => _used?.Invoke();
 
-        private void Report(Exception exception)
-        {
-            if (!_failed)
-            {
-                _failed = true;
-                _warn(exception.ToString());
-            }
-        }
+        private void Report(Exception exception) => _warn(exception.ToString());
     }
 }
