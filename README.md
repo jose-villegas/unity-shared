@@ -8,6 +8,7 @@ except `com.google.play.games`, Google's Apache 2.0 plugin, and the [Baiyuandian
 | [`com.google.play.games`](Packages/com.google.play.games/README.md) | Google's Play Games plugin for Unity 2.3.0 as a package, its post-build dialog a warning |
 | [`com.sharedkit.ads`](Packages/com.sharedkit.ads/README.md) | Full-screen ads through AdMob, a short one or a rewarded one, kept loaded, with the rules for what passing or earning with an ad takes |
 | [`com.sharedkit.baiyuandian`](Packages/com.sharedkit.baiyuandian/README.md) | The studio logo, speech and cached build-time render for the shared intro player |
+| [`com.sharedkit.cheats`](Packages/com.sharedkit.cheats/README.md) | A UI Toolkit developer menu with searchable actions, live diagnostics, pinned readings and logs |
 | [`com.sharedkit.haptics`](Packages/com.sharedkit.haptics/README.md) | Short vibrations for game events at the player's intensity: Android's haptic primitives, plain vibration where a phone lacks them, and the browser's on the web |
 | [`com.sharedkit.introvideo`](Packages/com.sharedkit.introvideo/README.md) | A video played once as the app opens, over the first screen while it loads, and a baker that renders an HTML animation to it |
 | [`com.sharedkit.leaderboards`](Packages/com.sharedkit.leaderboards/README.md) | World and country leaderboards over Google Play Games: scores kept until sent, a scoreboard's logic, and a script that makes the country boards |

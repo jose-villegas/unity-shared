@@ -1,0 +1,60 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0373367a43fc9e24f87c9c8b0c319303, type: 3}
+  m_Name: Default
+  m_EditorClassIdentifier: Shared.Cheats::Shared.Cheats.CheatSkin
+  Defaults: {fileID: 0}
+  Panel: {fileID: 11400000, guid: f139c681c754cb64b85c23ee0ff2b384, type: 2}
+  Style: {fileID: 7433441132597879392, guid: af9371af56f000e4f970314cc3ac1802, type: 3}
+  Overrides:
+  - Kind: 0
+    Tree: {fileID: 9197481963319205126, guid: 3ccd7742f5d1433418f1f6930063c74d, type: 3}
+  - Kind: 1
+    Tree: {fileID: 9197481963319205126, guid: c9b86ad29c02f23409bf6a73efb9f1c3, type: 3}
+  - Kind: 2
+    Tree: {fileID: 9197481963319205126, guid: fa3b9ec218417ff4caedfe953e37dfa4, type: 3}
+  - Kind: 3
+    Tree: {fileID: 9197481963319205126, guid: 83f0cea4a1c01b54f905730ab929d6fa, type: 3}
+  - Kind: 4
+    Tree: {fileID: 9197481963319205126, guid: b47b939fc32e7da4e9e275fe086b96fd, type: 3}
+  - Kind: 5
+    Tree: {fileID: 9197481963319205126, guid: e65ee8c694ba95a48b9c162205d7381d, type: 3}
+  - Kind: 6
+    Tree: {fileID: 9197481963319205126, guid: 4b6069687f8415a49ab7f111c0860e16, type: 3}
+  - Kind: 7
+    Tree: {fileID: 9197481963319205126, guid: 8cf7f0562a5a66249b75c9c3d8b3d629, type: 3}
+  - Kind: 8
+    Tree: {fileID: 9197481963319205126, guid: 2562d22bfd2802042afe4ff7162a9db4, type: 3}
+  - Kind: 9
+    Tree: {fileID: 9197481963319205126, guid: 635a57e38c721634aba9ac39b1b16355, type: 3}
+  - Kind: 10
+    Tree: {fileID: 9197481963319205126, guid: 454665dbfdeb86d48a8c676016b274a7, type: 3}
+  - Kind: 11
+    Tree: {fileID: 9197481963319205126, guid: d9570ee65624d7e4fb994a8b900f3b77, type: 3}
+  - Kind: 12
+    Tree: {fileID: 9197481963319205126, guid: 8727d832284532647bd954ba476a455e, type: 3}
+  - Kind: 13
+    Tree: {fileID: 9197481963319205126, guid: c851633b89afbd0428505b12b8e70987, type: 3}
+  - Kind: 14
+    Tree: {fileID: 9197481963319205126, guid: 8e6c4842d0142e34fa59f16aaefc9399, type: 3}
+  - Kind: 15
+    Tree: {fileID: 9197481963319205126, guid: 74a016b5ed76c7646be015b9636e334f, type: 3}
+  - Kind: 16
+    Tree: {fileID: 9197481963319205126, guid: 98ddfe6d44b7f6647a860bac14f008d9, type: 3}
+  - Kind: 17
+    Tree: {fileID: 9197481963319205126, guid: ca078a6c2a0c4334486c5de8bf7999a5, type: 3}
+  - Kind: 18
+    Tree: {fileID: 9197481963319205126, guid: f48f433b2a0ed32448eed4c732c397b6, type: 3}
+  - Kind: 19
+    Tree: {fileID: 9197481963319205126, guid: 34bfcdd396a130e42a4867af009ef917, type: 3}
+  - Kind: 20
+    Tree: {fileID: 9197481963319205126, guid: e269987e4c908a64c8c37803de45a102, type: 3}

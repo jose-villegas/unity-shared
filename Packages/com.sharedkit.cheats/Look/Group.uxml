@@ -1,0 +1,7 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:Button name="fold" class="cheats-group">
+        <ui:VisualElement name="arrow" class="cheats-arrow" picking-mode="Ignore" />
+        <ui:Label name="caption" picking-mode="Ignore" />
+        <ui:Label name="count" picking-mode="Ignore" />
+    </ui:Button>
+</ui:UXML>

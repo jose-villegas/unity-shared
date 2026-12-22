@@ -1,0 +1,6 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement class="cheats-search">
+        <ui:TextField name="search" placeholder-text="Search" />
+        <ui:Button name="clear" text="×" tooltip="Clear search" />
+    </ui:VisualElement>
+</ui:UXML>

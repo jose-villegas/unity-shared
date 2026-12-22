@@ -1,0 +1,7 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement class="cheats-choice cheats-dropdown">
+        <ui:Label name="caption" />
+        <ui:Button name="fold" />
+        <ui:VisualElement name="options" class="cheats-options" />
+    </ui:VisualElement>
+</ui:UXML>

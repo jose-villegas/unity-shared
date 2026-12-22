@@ -1,0 +1,7 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement class="cheats-reading">
+        <ui:VisualElement name="star-slot" />
+        <ui:Label name="caption" />
+        <ui:Label name="amount" />
+    </ui:VisualElement>
+</ui:UXML>
