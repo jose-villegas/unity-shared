@@ -34,6 +34,20 @@ what happened, and the game decides what to do about it.**
   in them but `JsonUtility`.
 - **The web** has no threads and the package waits without them, but a server backend hasn't been tried in a web player.
 
+## Files
+
+`FileBackend` keeps each save in two files and writes over the older one. The first line of a file is written once the
+rest is on the disk, so a write cut off by a crash or an empty battery is known as such and leaves the save before it. A
+hash tells damage from a whole save.
+
+- **Two running copies of a game on one folder:** on Windows they can't write at once, and the one that comes late is told
+  `Conflict`. A call waits up to a second for the other copy, or for a virus scanner, and then answers `Failed`. In
+  players for macOS and Linux Unity's file locks hold only within one process: there two copies can lose each other's
+  saves, and the game has to see to it that only one runs.
+- **`Done` means that the system took the save for the disk.** Unity doesn't pass on an error the disk reports only then;
+  after one, a power cut may leave the save before.
+- **On the web**, set `autoSyncPersistentDataPath` in the page's template, or the browser forgets the files.
+
 ## Assemblies
 
 | Assembly | Holds |
@@ -53,11 +67,15 @@ public static class GameSaves
         .Check(save => save.Cash < 0 ? "Negative cash" : null);
 
     // The one line that knows where saves are kept.
-    public static ISaves Make() => new Saves(new MemoryBackend());
+    public static ISaves Make() => new Saves(new FileBackend(Path.Combine(Application.persistentDataPath, "saves")));
 }
 ```
 
-The document is a `[Serializable]` class for `JsonUtility`; give `Saves` another `ISaveFormat` for anything else.
+`MemoryBackend` in its place forgets everything with the game. The document is a `[Serializable]` class for
+`JsonUtility`; give `Saves` another `ISaveFormat` for anything else.
+
+**Doubles:** `JsonUtility` changes the last digits of some. Where a value must come back exactly, such as a clock that a
+simulation goes on from, keep it as a `long` with `BitConverter.DoubleToInt64Bits` and read it with `Int64BitsToDouble`.
 
 In a test of the game, `GameSaves.Fleet.RequireStepsFrom(1)` throws if the way up from an old version has a gap.
 
