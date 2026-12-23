@@ -34,6 +34,43 @@ what happened, and the game decides what to do about it.**
   in them but `JsonUtility`.
 - **The web** has no threads and the package waits without them, but a server backend hasn't been tried in a web player.
 
+## Settings
+
+`Settings` are values under keys, `int`, `float` and `string`, kept as one document of whichever `ISaves` the game hands
+over. They are loaded once and then read without waiting:
+
+```csharp
+public async Task OpenSettingsAsync(ISaves saves, CancellationToken ct)
+{
+    var opening = Settings.OpenAsync(saves, "settings", new PlayerPrefsKeys(), ct);
+    view.ShowWaiting(!opening.IsCompleted);     // over a backend on the device they are there at once
+    settings = await opening;
+    view.ShowWaiting(false);
+    view.SetTextSize(settings.GetInt("TextSize", 100));
+}
+
+public async Task SetTextSizeAsync(int percent)
+{
+    settings.SetInt("TextSize", percent);
+    view.SetTextSize(percent);
+    var answer = await settings.SaveAsync();
+    if (answer.Status == SaveStatus.Conflict)
+    {
+        settings.Keep(answer);                  // the game's choice: its own, or what is stored with Take(answer)
+        answer = await settings.SaveAsync();
+    }
+
+    view.ShowSaved(answer.Status);
+}
+```
+
+- **`Opened`** is the answer to the load. Unless it is `Done` or `Missing` the settings aren't known, and each gives its
+  fallback; whether to play on like that is up to the game.
+- **Earlier builds.** A key that the document doesn't have is looked up in the reader given to `OpenAsync`. With
+  `PlayerPrefsKeys` that is the same key in PlayerPrefs, of the same kind. It is never written or deleted there, so the
+  earlier build still finds its own. `Delete` holds for both.
+- **Other packages** that ask for a store of their own, for a language or a volume, get a few lines over `ISettings`.
+
 ## Files
 
 `FileBackend` keeps each save in two files and writes over the older one. The first line of a file is written once the
