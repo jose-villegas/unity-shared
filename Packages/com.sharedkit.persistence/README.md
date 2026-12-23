@@ -48,6 +48,13 @@ hash tells damage from a whole save.
   after one, a power cut may leave the save before.
 - **On the web**, set `autoSyncPersistentDataPath` in the page's template, or the browser forgets the files.
 
+## PlayerPrefs
+
+`PlayerPrefsBackend` keeps small saves, such as settings, as one text each under a prefix of the game's. A text of more
+than 2048 characters, about 1400 bytes of save, is answered with `Failed`: that is what Unity advises for a value, and the
+constructor takes another limit. There is no older state to fall back on, and Unity doesn't say whether the device took
+the value, so for a game's progress take files.
+
 ## Assemblies
 
 | Assembly | Holds |
