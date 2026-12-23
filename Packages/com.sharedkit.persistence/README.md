@@ -3,16 +3,244 @@
 Saves whole typed documents through one small backend that can be exchanged. **The package has no policy: it reports
 what happened, and the game decides what to do about it.**
 
-- **Backends.** An `ISaveBackend` reads, writes, deletes and lists bytes under a name. Every state has a revision, and a
-  write is carried out only if the revision it follows is still the one stored. `MemoryBackend` forgets everything
-  with the game.
-- **Answers.** Every call returns a `Task` and a `SaveStatus`, never an exception for something that can happen to a
-  player.
+- **Documents.** A `SaveType` names a document, its class and its version. `Saves` opens it over a backend; it is loaded,
+  saved and deleted whole.
+- **Every call can wait, and can be answered with no.** It returns a `Task` with a `SaveStatus`, over memory just as over
+  a server. Only cancelling and misuse throw. Nothing is sent again on its own, except a save that ran into the
+  game's own earlier one.
+- **Nobody is overwritten unseen.** A save is stored only if what is stored is still what the game last loaded, saved or
+  was told of. Otherwise the answer is `Conflict`, or `Refused` if the backend doesn't accept it, and brings what is
+  stored. Until the game has said that it saw this (`Rebase`, or a load), every later save gets the same answer, so an
+  autosave can't undo it.
+- **`TryGetCurrent`** gives the state an answer brought. Without one, `NothingStored` says whether that is because there
+  is none; otherwise it isn't known, and no reason to begin a new game.
+- **`Offline`** was never sent. **`NoAnswer`** may have arrived: a load tells, and the next save recognises it as the
+  game's own.
+- **`Unreadable` and `NewerVersion`** stay as they are and can't be saved over. `SetAsideAsync` moves one to a name of its
+  own, which the answer's `Detail` gives, and the state before it to the same name with `-older` behind it. It moves
+  nothing unless both are kept. `ListAsync("fleet.kept-")` finds them again.
+- **Versions.** Raise a document's version whenever losing a new field would matter. An older build reads a save of the
+  same version, leaves out the fields it doesn't know and stores the rest, without a `Conflict`. Every raise needs its
+  step, or older saves are `Unreadable`; for a field that is only new it is
+  `.Upgrade<FleetSave, FleetSave>(from: 1, old => old)`.
+- **One backend and one `Saves` for each player.** After another one signed in, make both anew and open the documents
+  again: what the old ones know belongs to the account before.
+- **Order.** Requests to a document run one after another. While one save is under way only the newest of the later ones
+  waits, and answers for those it replaced.
+- **When the app goes away**, save and call `FlushAsync`. Over a backend on the device both are finished when it returns.
+  Over a server they are only sent, if that: the next load tells.
+- **Threads.** Call it from the main thread. A backend on the device that allows it writes ordinary saves on another, so
+  hand over a document the game no longer changes. The type's `Check` and the format run there too: nothing of Unity's
+  in them but `JsonUtility`.
+- **The web** has no threads and the package waits without them, but a server backend hasn't been tried in a web player.
 
 ## Assemblies
 
 | Assembly | Holds |
 |---|---|
-| `Shared.Persistence` | the interface and the backends |
+| `Shared.Persistence` | the interface, `Saves` and the backends |
 | `Shared.Persistence.Testing` | for a game's tests: `FakeBackend`, and `SaveBackendContract`, the tests every backend has to pass. Only compiled where the package is listed under `testables` |
 | `Shared.Persistence.Tests` | EditMode tests |
+
+## Wiring it in a game
+
+```csharp
+public static class GameSaves
+{
+    // Version 1 is still read. The check runs after reading and before writing.
+    public static readonly SaveType<FleetSave> Fleet = new SaveType<FleetSave>("fleet", version: 2)
+        .Upgrade<FleetSaveV1, FleetSave>(from: 1, old => old.ToVersion2())
+        .Check(save => save.Cash < 0 ? "Negative cash" : null);
+
+    // The one line that knows where saves are kept.
+    public static ISaves Make() => new Saves(new MemoryBackend());
+}
+```
+
+The document is a `[Serializable]` class for `JsonUtility`; give `Saves` another `ISaveFormat` for anything else.
+
+In a test of the game, `GameSaves.Fleet.RequireStepsFrom(1)` throws if the way up from an old version has a gap.
+
+Loading:
+
+```csharp
+public async Task OpenAsync(CancellationToken ct)
+{
+    view.ShowWaiting(true);
+    var answer = await fleet.LoadAsync(ct);
+    view.ShowWaiting(false);
+    if (answer.Status == SaveStatus.Done && answer.TryGetCurrent(out var saved))
+    {
+        world.Apply(saved.Value);
+    }
+    else if (answer.Status == SaveStatus.Missing)
+    {
+        var kept = await saves.ListAsync("fleet.kept-", ct);
+        if (kept.Status != SaveStatus.Done)
+        {
+            view.ShowProblem(kept.Status);
+        }
+        else if (kept.Names.Count > 0)
+        {
+            view.OfferKept(kept.Names);     // the game's choice: load one, or begin anew all the same
+        }
+        else
+        {
+            world.Apply(FleetSave.New());
+        }
+    }
+    else
+    {
+        view.ShowProblem(answer.Status);    // the game's choice: ask again, sign in, update, set aside
+    }
+}
+```
+
+The look at the kept saves is for an app that was gone between setting a save aside and saving again: the document is
+missing then, but the player's last good state is still there under a kept name.
+
+Act first, and take it back if the answer is no:
+
+```csharp
+public async Task BuyNowAsync(string design)
+{
+    world.Buy(design);
+    await SaveAsync();
+}
+
+public async Task SaveAsync()
+{
+    if (confirming)
+    {
+        return;                             // this save would leave out the purchase that is being confirmed
+    }
+
+    Follow(await fleet.SaveAsync(world.Snapshot()));
+}
+
+private void Follow(SaveAnswer<FleetSave> answer)
+{
+    if (answer.Status == SaveStatus.Refused || answer.Status == SaveStatus.Conflict)
+    {
+        // This game takes what is stored. It could as well ask the player, and save its own again after the Rebase.
+        fleet.Rebase(answer);
+        if (answer.TryGetCurrent(out var stored))
+        {
+            world.Apply(stored.Value);
+        }
+    }
+
+    view.ShowSaved(answer.Status);
+}
+```
+
+Wait until it is confirmed, then act:
+
+```csharp
+public async Task BuyConfirmedAsync(string design)
+{
+    if (confirming)
+    {
+        return;
+    }
+
+    confirming = true;
+    view.ShowWaiting(true);
+    var answer = await fleet.SaveAsync(world.SnapshotWith(design));
+    if (answer.Status == SaveStatus.NoAnswer)
+    {
+        answer = await fleet.LoadAsync();   // did it arrive? What is stored says so
+        if (answer.Status == SaveStatus.Done && answer.TryGetCurrent(out var stored))
+        {
+            world.Apply(stored.Value);
+        }
+    }
+    else if (answer.Status == SaveStatus.Done)
+    {
+        world.Buy(design);
+    }
+
+    confirming = false;
+    view.ShowWaiting(false);
+    Follow(answer);
+}
+```
+
+If that load gets no answer either, the purchase is still open: keep the button waiting, or go on without it and let the
+next answer tell. Either is the game's choice.
+
+The app going away:
+
+```csharp
+public void OnPause()
+{
+    // Nothing behind an await is sure to run any more, so this looks at the answer at once and tries a second time.
+    for (var attempt = 0; attempt < 2; attempt++)
+    {
+        var saving = confirming ? null : fleet.SaveAsync(world.Snapshot());
+        _ = saves.FlushAsync();
+        if (saving == null || !saving.IsCompleted || saving.Result.Status != SaveStatus.Failed)
+        {
+            return;
+        }
+    }
+}
+```
+
+Over a backend on the device the answer is there after the flush. Over a server it isn't: the next start's load tells.
+
+A test against a server that says no:
+
+```csharp
+[Test]
+public async Task ARefusedPurchaseIsTakenBack()
+{
+    var server = new FakeBackend();
+    var world = new FakeWorld { Cash = 100 };
+    var game = new Game(new Saves(server), world, new FakeView());
+    await game.SaveAsync();
+
+    server.RefuseNext();
+    server.HoldNext();
+    var buying = game.BuyNowAsync("hauler");
+    Assert.IsFalse(buying.IsCompleted);
+    server.Release();
+    await buying;
+    Assert.AreEqual(100, world.Cash);
+}
+```
+
+## A backend of your own
+
+Implement the five members of `ISaveBackend` and derive a fixture from `SaveBackendContract`:
+
+```csharp
+public sealed class MyServerTests : SaveBackendContract
+{
+    protected override ISaveBackend MakeEmpty() => new MyServer(new EmptyTestAccount());
+
+    protected override ISaveBackend Reopen(ISaveBackend backend) => new MyServer(((MyServer)backend).Account);
+
+    // Revisions must differ between accounts. Without this the test for it is skipped.
+    protected override ISaveBackend MakeOtherAccount(ISaveBackend backend) => new MyServer(new EmptyTestAccount());
+}
+```
+
+This stores documents. Where a server decides over single actions, a purchase or a sale, that is an interface of the
+game's own; the state it answers with goes into `Rebase(new Saved<FleetSave>(value, revision))`.
+
+## Managed code stripping
+
+`JsonUtility` finds a document's fields and constructor at run time, where the linker doesn't see the use. Keep the
+document's classes, each class inside them and each old version, in a `link.xml` of the game:
+
+```xml
+<linker>
+  <assembly fullname="MyGame">
+    <type fullname="MyGame.FleetSave" preserve="all" />
+    <type fullname="MyGame.FleetSaveV1" preserve="all" />
+  </assembly>
+</linker>
+```
+
+Check it once in a player built with the game's stripping level: save a document with every field set, load it, compare.
