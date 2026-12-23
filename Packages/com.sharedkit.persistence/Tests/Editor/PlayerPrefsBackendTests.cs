@@ -88,6 +88,26 @@ namespace Shared.Persistence.Tests
             await AssertListed("", "fleet", aside.Detail);
         }
 
+        // The backend's own answer: a document asks for the state first and stops there.
+        [TestCase("")]
+        [TestCase("not a save")]
+        public async Task ADamagedValueIsNotWrittenOver(string damaged)
+        {
+            PlayerPrefs.SetString(prefix + "fleet", damaged);
+            Assert.AreEqual(SaveStatus.Unreadable, (await Backend.WriteAsync("fleet", Bytes("new"), null)).Status);
+            Assert.AreEqual(damaged, PlayerPrefs.GetString(prefix + "fleet"));
+            PlayerPrefs.DeleteKey(prefix + "fleet");
+        }
+
+        [Test]
+        public async Task DeletingLeavesNoKeyBehind()
+        {
+            var first = await Write("fleet", "first", null);
+            Assert.AreEqual(SaveStatus.Done, (await Backend.DeleteAsync("fleet", first)).Status);
+            Assert.IsFalse(PlayerPrefs.HasKey(prefix + "fleet"));
+            Assert.IsFalse(PlayerPrefs.HasKey(prefix + "#names"));
+        }
+
         [Test]
         public async Task AChangedCharacterIsNoticedOrChangesNothing()
         {
