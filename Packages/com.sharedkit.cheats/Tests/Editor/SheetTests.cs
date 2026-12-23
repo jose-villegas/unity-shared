@@ -383,6 +383,105 @@ namespace Shared.Cheats.Tests
         }
 
         [UnityTest]
+        public IEnumerator AnotherScreenKeepsTheOpenSheetItsSearchScrollStarsAndHold()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new Stage();
+            var menu = stage.Menu;
+            var holds = 0;
+            menu.Opened += () => holds++;
+            menu.Closed += () => holds -= 10;
+            Assert.Throws<ArgumentException>(() => menu.Enter(" "));
+            menu.Register(new CheatRow("general", "Tools", "General row").Button(() => { }));
+            var map = menu.Enter("Map", Rows("map").Append(Diagnostic.Reading("load", "Tools", "Load", () => "1")).ToArray());
+            menu.RestoreStars(new[] { "map3", "load" });
+            menu.Open();
+            yield return Frames();
+            var root = stage.Root;
+            var sheet = root.Q("sheet");
+            CollectionAssert.AreEqual(new[] { "Map", "Everywhere" }, Headings(root));
+            Assert.AreEqual("map3", FirstRow(root));
+            var scroll = root.Q<ScrollView>();
+            scroll.scrollOffset = new Vector2(0, 270);
+            yield return Frames();
+
+            // Nothing is shown between two scenes, and the list is too short to hold the place.
+            map.Dispose();
+            yield return Frames();
+            CollectionAssert.IsEmpty(Headings(root));
+            Assert.AreEqual(0, scroll.scrollOffset.y);
+            var shop = menu.Enter("Shop", Rows("shop"));
+            yield return Frames();
+            CollectionAssert.AreEqual(new[] { "Shop", "Everywhere" }, Headings(root));
+            Assert.AreEqual("shop0", FirstRow(root));
+            Assert.AreEqual(270, scroll.scrollOffset.y, 1);
+            scroll.scrollOffset = new Vector2(0, 90);
+            yield return Frames();
+            shop.Dispose();
+            map = menu.Enter("Map", Rows("map"));
+            yield return Frames();
+            Assert.AreEqual(270, scroll.scrollOffset.y, 1, "Every screen has its own place");
+            Assert.AreEqual("map3", FirstRow(root));
+
+            Submit(root.Q<Button>("Find"));
+            yield return Frames();
+            var search = root.Q<TextField>("search");
+            search.value = "row 2";
+            search.Focus();
+            var focused = root.focusController.focusedElement;
+            yield return Frames();
+            Assert.AreEqual("map2", FirstRow(root));
+            shop = menu.Enter("Shop", Rows("shop"));
+            yield return Frames();
+            Assert.AreSame(search, root.Q<TextField>("search"));
+            Assert.AreEqual("row 2", search.value);
+            Assert.AreSame(focused, root.focusController.focusedElement);
+            Assert.AreEqual("shop2", FirstRow(root));
+            Assert.AreSame(sheet, root.Q("sheet"));
+            Assert.IsTrue(menu.IsOpen);
+            Assert.AreEqual(1, holds);
+            CollectionAssert.AreEqual(new[] { "load", "map3" }, menu.ExportStars());
+
+            menu.Close();
+            yield return Frames();
+            Assert.IsNull(root.Q(className: "cheats-chip"));
+            map.Dispose();
+            shop.Dispose();
+            using var again = menu.Enter("Map", Diagnostic.Reading("load", "Tools", "Load", () => "1"));
+            yield return Frames();
+            Assert.AreEqual("load", stage.Root.Q(className: "cheats-chip").userData);
+        }
+
+        [UnityTest]
+        public IEnumerator ATagAndAFoldBelongToTheScreenTheyWereChosenOn()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new Stage();
+            var menu = stage.Menu;
+            using var map = menu.Enter("Map", new CheatRow("a", "Tools", "First", "A").Button(() => { }),
+                new CheatRow("b", "Tools", "Second").Button(() => { }));
+            menu.Open();
+            yield return Frames();
+            var root = stage.Root;
+            Submit(root.Q<Button>("Find"));
+            yield return Frames();
+            Submit(root.Query<Button>(className: "cheats-tag").ToList().Single(button => button.text == "A"));
+            yield return Frames();
+            Assert.AreEqual(1, root.Query(className: "cheats-row").ToList().Count);
+            Submit(root.Q<Button>(className: "cheats-group"));
+            yield return Frames();
+            Assert.IsNull(root.Q(className: "cheats-row"));
+            var shop = menu.Enter("Shop", new CheatRow("c", "Tools", "Third").Button(() => { }));
+            yield return Frames();
+            Assert.AreEqual("c", FirstRow(root), "Neither the tag nor the fold reaches another screen");
+            shop.Dispose();
+            yield return Frames();
+            Submit(root.Q<Button>(className: "cheats-group"));
+            yield return Frames();
+            Assert.AreEqual("a", root.Query(className: "cheats-row").ToList().Single().userData);
+        }
+
+        [UnityTest]
         public IEnumerator BrokenChipBoundsWarnOnceAndLeaveTheSafeAreaAvailable()
         {
             yield return new EnterPlayMode();
@@ -794,6 +893,14 @@ namespace Shared.Cheats.Tests
             menu.Register(Enumerable.Range(0, 15).Select(i =>
                 new CheatRow("row" + i, "Tools", "Row " + i).Button(() => { })));
         }
+
+        private static MenuEntry[] Rows(string name) => Enumerable.Range(0, 15).Select(i =>
+            (MenuEntry)new CheatRow(name + i, "Tools", "Row " + i).Button(() => { })).ToArray();
+
+        private static string[] Headings(VisualElement root) => root.Query<Label>(className: "cheats-context").ToList()
+            .Select(label => label.text).ToArray();
+
+        private static object FirstRow(VisualElement root) => root.Q(className: "cheats-row").userData;
 
         private static void Touch(VisualElement root, Vector2 position, TouchPhase phase, int id = 0)
         {
