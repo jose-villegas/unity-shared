@@ -6,7 +6,7 @@ namespace Shared.Persistence
     /// </summary>
     public interface ISaveFormat
     {
-        /// <summary>Kept in each save, so that one written in another format is recognised. Without spaces.</summary>
+        /// <summary>Kept in each save, so that one written in another format is recognised: up to 32 ASCII characters, no spaces.</summary>
         string Name { get; }
 
         byte[] Write<T>(T value) where T : class;

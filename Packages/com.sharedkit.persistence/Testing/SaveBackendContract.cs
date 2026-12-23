@@ -125,6 +125,7 @@ namespace Shared.Persistence.Testing
             var first = await Write("fleet", "first", null);
             var second = await Write("fleet", "second", first);
             Assert.AreEqual(SaveStatus.Conflict, (await Backend.DeleteAsync("fleet", first)).Status);
+            Assert.AreEqual(SaveStatus.Conflict, (await Backend.DeleteAsync("fleet", null)).Status);
             await AssertStored("fleet", Bytes("second"), second);
 
             Assert.AreEqual(SaveStatus.Done, (await Backend.DeleteAsync("fleet", second)).Status);
