@@ -18,6 +18,8 @@ namespace Shared.Cheats
         private readonly List<Bindings> _bindings = new();
         private readonly HashSet<(MenuTab, string)> _folded = new();
         private readonly Dictionary<(MenuTab, string), Vector2> _offsets = new();
+        // The tag chosen on each screen. Without a screen the name is empty.
+        private readonly Dictionary<string, string> _tags = new();
         private readonly Dictionary<int, VisualElement> _messages = new();
         private SheetWindow _window;
         private VisualElement _list;
@@ -28,7 +30,6 @@ namespace Shared.Cheats
         private Vector2 _goal;
         private Vector2? _reached;
         private string _search = "";
-        private string _tag;
         private bool _tagsExpanded;
         private bool _finding;
         private (Template Kind, string Id)? _focus;
@@ -82,7 +83,6 @@ namespace Shared.Cheats
                 Search(scroll);
             }
             AddList();
-            _goal = _offsets.TryGetValue(Place, out var kept) ? kept : Vector2.zero;
             Rebuild();
         }
 
@@ -92,7 +92,7 @@ namespace Shared.Cheats
             if (!_finding)
             {
                 _search = "";
-                _tag = null;
+                _tags.Clear();
             }
             select(MenuTab.Cheats);
             _goal = Vector2.zero;
@@ -194,6 +194,7 @@ namespace Shared.Cheats
         {
             _context = _entries.Context;
             _reached = null;
+            _goal = _offsets.TryGetValue(Place, out var kept) ? kept : Vector2.zero;
             var list = _list = new VisualElement();
             list.AddToClassList("cheats-rows");
             list.RegisterCallback<GeometryChangedEvent>(Restore);
@@ -228,7 +229,7 @@ namespace Shared.Cheats
             _offsets[Place] = _goal;
         }
 
-        // The search field and the sheet stay as they are. Between two screens the list stays where it was.
+        // The search field and the sheet stay as they are.
         private void ChangeContext()
         {
             KeepPlace();
@@ -237,10 +238,6 @@ namespace Shared.Cheats
             _messages.Clear();
             _list.RemoveFromHierarchy();
             AddList();
-            if (_context != null && _offsets.TryGetValue(Place, out var kept))
-            {
-                _goal = kept;
-            }
             if (lost)
             {
                 _window.Activate(_tab, _finding);
@@ -277,8 +274,12 @@ namespace Shared.Cheats
 
         private void Cheats(int version)
         {
-            // Another screen may not know the chosen tag. It applies again back where it was chosen.
-            var tag = _entries.Tags.Contains(_tag, StringComparer.OrdinalIgnoreCase) ? _tag : null;
+            // The rows with the chosen tag may be gone. It applies again when they return.
+            _tags.TryGetValue(_context ?? "", out var tag);
+            if (!_entries.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase))
+            {
+                tag = null;
+            }
             if (_finding)
             {
                 Tags(tag);
@@ -315,7 +316,7 @@ namespace Shared.Cheats
                 KeepFocus(button, Template.Tag, tag);
                 button.clicked += () =>
                 {
-                    _tag = active ? null : tag;
+                    _tags[_context ?? ""] = active ? null : tag;
                     _dirty = true;
                 };
             }

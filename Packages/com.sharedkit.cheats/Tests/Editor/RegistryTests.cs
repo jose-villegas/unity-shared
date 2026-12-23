@@ -110,10 +110,18 @@ namespace Shared.Cheats.Tests
         {
             using var entries = new MenuEntries();
             var old = entries.Register(new[] { Button("one") }, "Map");
-            // A screen can load again before its earlier self is gone, and can have nothing to add.
-            using var empty = entries.Register(Array.Empty<MenuEntry>(), "Map");
+            // The same IDs are refused until the earlier handle is disposed. The earlier entries stay.
+            Assert.Throws<ArgumentException>(() => entries.Register(new[] { Button("one") }, "Map"));
             Assert.AreEqual(1, entries.Local);
+            var more = entries.Register(new[] { Button("two") }, "Map");
+            CollectionAssert.AreEqual(new[] { "one", "two" }, entries.Items.Select(item => item.Id));
             old.Dispose();
+            using var again = entries.Register(new[] { Button("one") }, "Map");
+            CollectionAssert.AreEqual(new[] { "two", "one" }, entries.Items.Select(item => item.Id));
+            // A screen can have nothing of its own.
+            using var empty = entries.Register(Array.Empty<MenuEntry>(), "Map");
+            again.Dispose();
+            more.Dispose();
             Assert.AreEqual("Map", entries.Context);
             Assert.AreEqual(0, entries.Local);
         }

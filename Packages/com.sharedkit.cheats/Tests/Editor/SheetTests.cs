@@ -393,7 +393,7 @@ namespace Shared.Cheats.Tests
             menu.Closed += () => holds -= 10;
             Assert.Throws<ArgumentException>(() => menu.Enter(" "));
             menu.Register(new CheatRow("general", "Tools", "General row").Button(() => { }));
-            var map = menu.Enter("Map", Rows("map").Append(Diagnostic.Reading("load", "Tools", "Load", () => "1")).ToArray());
+            var map = menu.Enter("Map", Rows("map").Append(Diagnostic.Reading("load", "Tools", "Load", () => "1")));
             menu.RestoreStars(new[] { "map3", "load" });
             menu.Open();
             yield return Frames();
@@ -414,7 +414,7 @@ namespace Shared.Cheats.Tests
             yield return Frames();
             CollectionAssert.AreEqual(new[] { "Shop", "Everywhere" }, Headings(root));
             Assert.AreEqual("shop0", FirstRow(root));
-            Assert.AreEqual(270, scroll.scrollOffset.y, 1);
+            Assert.AreEqual(0, scroll.scrollOffset.y, "A new screen starts at its top");
             scroll.scrollOffset = new Vector2(0, 90);
             yield return Frames();
             shop.Dispose();
@@ -453,6 +453,30 @@ namespace Shared.Cheats.Tests
         }
 
         [UnityTest]
+        public IEnumerator NoScreenHasAPlaceOfItsOwnToo()
+        {
+            yield return new EnterPlayMode();
+            using var stage = new Stage();
+            AddRows(stage.Menu);
+            stage.Menu.Open();
+            yield return Frames();
+            var scroll = stage.Root.Q<ScrollView>();
+            scroll.scrollOffset = new Vector2(0, 120);
+            yield return Frames();
+            for (var visit = 0; visit < 2; visit++)
+            {
+                var map = stage.Menu.Enter("Map", Rows("map"));
+                yield return Frames();
+                Assert.AreEqual(visit * 270, scroll.scrollOffset.y, 1);
+                scroll.scrollOffset = new Vector2(0, 270);
+                yield return Frames();
+                map.Dispose();
+                yield return Frames();
+                Assert.AreEqual(120, scroll.scrollOffset.y, 1);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator ATagAndAFoldBelongToTheScreenTheyWereChosenOn()
         {
             yield return new EnterPlayMode();
@@ -471,14 +495,19 @@ namespace Shared.Cheats.Tests
             Submit(root.Q<Button>(className: "cheats-group"));
             yield return Frames();
             Assert.IsNull(root.Q(className: "cheats-row"));
-            var shop = menu.Enter("Shop", new CheatRow("c", "Tools", "Third").Button(() => { }));
+            var shop = menu.Enter("Shop", new CheatRow("c", "Tools", "Third", "A").Button(() => { }),
+                new CheatRow("d", "Tools", "Fourth").Button(() => { }));
             yield return Frames();
-            Assert.AreEqual("c", FirstRow(root), "Neither the tag nor the fold reaches another screen");
+            CollectionAssert.AreEqual(new[] { "c", "d" }, root.Query(className: "cheats-row").ToList().Select(row => row.userData),
+                "Neither the tag nor the fold reaches another screen, even one that knows the tag");
             shop.Dispose();
             yield return Frames();
             Submit(root.Q<Button>(className: "cheats-group"));
             yield return Frames();
             Assert.AreEqual("a", root.Query(className: "cheats-row").ToList().Single().userData);
+            Submit(root.Q<Button>("Find"));
+            yield return Frames();
+            Assert.AreEqual(2, root.Query(className: "cheats-row").ToList().Count, "Hiding the search clears the tag");
         }
 
         [UnityTest]

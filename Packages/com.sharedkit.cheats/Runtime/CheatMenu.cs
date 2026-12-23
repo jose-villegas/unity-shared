@@ -143,7 +143,10 @@ namespace Shared.Cheats
         /// Shows a screen's entries first, under its name, until the returned handle is disposed. The screen entered last
         /// covers the ones before it, and leaving it brings them back. Entries entered under one name are shown together.
         /// </summary>
-        public IDisposable Enter(string context, params MenuEntry[] entries)
+        public IDisposable Enter(string context, params MenuEntry[] entries) => Enter(context, (IEnumerable<MenuEntry>)entries);
+
+        /// <inheritdoc cref="Enter(string, MenuEntry[])"/>
+        public IDisposable Enter(string context, IEnumerable<MenuEntry> entries)
         {
             if (string.IsNullOrWhiteSpace(context))
             {
