@@ -10,21 +10,25 @@ namespace Shared.Persistence
     {
         public bool Has(string key)
         {
+            RealStore.Check("PlayerPrefs");
             return PlayerPrefs.HasKey(key);
         }
 
         public int GetInt(string key, int fallback)
         {
+            RealStore.Check("PlayerPrefs");
             return PlayerPrefs.GetInt(key, fallback);
         }
 
         public float GetFloat(string key, float fallback)
         {
+            RealStore.Check("PlayerPrefs");
             return PlayerPrefs.GetFloat(key, fallback);
         }
 
         public string GetString(string key, string fallback)
         {
+            RealStore.Check("PlayerPrefs");
             return PlayerPrefs.GetString(key, fallback);
         }
     }

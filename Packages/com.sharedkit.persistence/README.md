@@ -98,6 +98,7 @@ the value, so for a game's progress take files.
 |---|---|
 | `Shared.Persistence` | the interface, `Saves` and the backends |
 | `Shared.Persistence.Testing` | for a game's tests: `FakeBackend`, and `SaveBackendContract`, the tests every backend has to pass. Only compiled where the package is listed under `testables` |
+| `Shared.Persistence.TestGuard` | keeps tests away from the real saves, in every project with the Test Framework |
 | `Shared.Persistence.Tests` | EditMode tests |
 
 ## Wiring it in a game
@@ -271,6 +272,16 @@ public async Task ARefusedPurchaseIsTakenBack()
     Assert.AreEqual(100, world.Cash);
 }
 ```
+
+## Tests never touch the real saves
+
+PlayerPrefs and `Application.persistentDataPath` belong to whoever sits at the machine, and every editor of a project
+shares them. While Unity runs tests, both are refused: `FileBackend` in that folder, `PlayerPrefsBackend` and
+`PlayerPrefsKeys` throw and log an error, so the test fails. Nothing has to be switched on. Give a test a `MemoryBackend`,
+a `FakeBackend` or a folder of its own.
+
+Code of the game's own that touches PlayerPrefs or that folder joins in with `RealStore.Check("PlayerPrefs")` or
+`RealStore.CheckFolder(folder)` before it does. Tests run in a player are not guarded: that player has its own saves.
 
 ## A backend of your own
 

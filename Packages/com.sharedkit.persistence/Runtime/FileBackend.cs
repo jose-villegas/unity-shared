@@ -44,6 +44,7 @@ namespace Shared.Persistence
             }
 
             this.folder = Path.GetFullPath(folder);
+            RealStore.CheckFolder(this.folder);
         }
 
         public Task<BackendAnswer> ReadAsync(string name, bool older)
@@ -145,6 +146,8 @@ namespace Shared.Persistence
         // Between looking and writing nobody else may write, another copy of the game included.
         private T Locked<T>(Func<T> work, Func<string, T> failed)
         {
+            // Again, as it may have been made before the tests began.
+            RealStore.CheckFolder(folder);
             lock (gate)
             {
                 try

@@ -4,6 +4,7 @@
     "references": [
         "Shared.Persistence",
         "Shared.Persistence.Testing",
+        "Shared.Persistence.TestGuard",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

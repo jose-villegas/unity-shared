@@ -234,6 +234,7 @@ namespace Shared.Persistence.Tests
         {
             var own = "Shared.Persistence.Tests." + Guid.NewGuid().ToString("N") + ".";
             var keys = new[] { own + "size", own + "volume", own + "language" };
+            RealStoreAccess.Open();
             try
             {
                 PlayerPrefs.SetInt(keys[0], 130);
@@ -249,6 +250,7 @@ namespace Shared.Persistence.Tests
             }
             finally
             {
+                RealStoreAccess.Restore();
                 foreach (var key in keys)
                 {
                     PlayerPrefs.DeleteKey(key);

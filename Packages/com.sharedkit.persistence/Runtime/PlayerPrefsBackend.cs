@@ -18,6 +18,7 @@ namespace Shared.Persistence
 
         // No save can have this name.
         private const string NamesKey = "#names";
+        private const string Store = "PlayerPrefs";
 
         private readonly string prefix;
         private readonly int longestText;
@@ -41,6 +42,7 @@ namespace Shared.Persistence
                 throw new ArgumentOutOfRangeException(nameof(longestText), longestText, "Nothing would fit.");
             }
 
+            RealStore.Check(Store);
             this.prefix = prefix;
             this.longestText = longestText;
         }
@@ -125,6 +127,7 @@ namespace Shared.Persistence
         // PlayerPrefs can't say which keys there are.
         private SortedSet<string> Names()
         {
+            RealStore.Check(Store);
             var names = PlayerPrefs.GetString(prefix + NamesKey, "")
                 .Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
             return new SortedSet<string>(names, StringComparer.Ordinal);
@@ -143,6 +146,7 @@ namespace Shared.Persistence
 
         private FileCopy Look(string name)
         {
+            RealStore.Check(Store);
             if (!PlayerPrefs.HasKey(prefix + name))
             {
                 return null;

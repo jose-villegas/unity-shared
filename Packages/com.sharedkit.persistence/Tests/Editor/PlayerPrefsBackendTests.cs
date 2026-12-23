@@ -23,6 +23,7 @@ namespace Shared.Persistence.Tests
 
         protected override ISaveBackend MakeEmpty()
         {
+            RealStoreAccess.Open();
             prefix = NewPrefix();
             return new PlayerPrefsBackend(prefix);
         }
@@ -40,6 +41,8 @@ namespace Shared.Persistence.Tests
         [TearDown]
         public void RemoveKeys()
         {
+            // First, so that a failed clean-up can't leave the real store open.
+            RealStoreAccess.Restore();
             foreach (var own in prefixes)
             {
                 foreach (var name in PlayerPrefs.GetString(own + "#names").Split('\n'))
