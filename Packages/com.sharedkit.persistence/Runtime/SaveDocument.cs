@@ -36,6 +36,9 @@ namespace Shared.Persistence
         private SaveAnswer<T> unseen;
         private readonly HashSet<string> unanswered = new();
 
+        // Where a save that couldn't be set aside to the end was going to.
+        private string asideName;
+
         private enum Kind
         {
             Load,
@@ -146,12 +149,15 @@ namespace Shared.Persistence
                 var last = waiting.Count > 0 ? waiting[waiting.Count - 1] : null;
                 if (last != null && last.Kind == request.Kind && request.Kind != Kind.Rebase)
                 {
+                    // First what may throw, on a token whose source is disposed: then nothing was asked for.
+                    var shared = last.Answer.Wait(ct);
                     last.Value = request.Value;
-                    return last.Answer.Wait(ct);
+                    return shared;
                 }
 
+                var answer = request.Answer.Wait(ct);
                 waiting.Add(request);
-                return request.Answer.Wait(ct);
+                return answer;
             }
         }
 
@@ -300,10 +306,9 @@ namespace Shared.Persistence
             if (!known)
             {
                 var stored = await ReadAsync(false);
-                if (stored.Status != SaveStatus.Done && !IsKept(stored.Status))
+                if (stored.Status != SaveStatus.Done && stored.Status != SaveStatus.Missing && !IsKept(stored.Status))
                 {
-                    return new SaveAnswer<T>(stored.Status, nothingStored: stored.Status == SaveStatus.Missing,
-                        detail: stored.Detail);
+                    return new SaveAnswer<T>(stored.Status, detail: stored.Detail);
                 }
 
                 Know(stored.Revision);
@@ -356,25 +361,19 @@ namespace Shared.Persistence
                     detail: ProblemBefore(before));
             }
 
-            // One that was set aside before gets another name of the same length, not a longer one each time.
-            var at = type.Name.IndexOf(Kept, StringComparison.Ordinal);
-            var name = string.Format(CultureInfo.InvariantCulture, "{0}{1}{2:yyyyMMddHHmmss}-{3}",
-                at < 0 ? type.Name : type.Name.Substring(0, at), Kept, DateTime.UtcNow,
-                Guid.NewGuid().ToString("N").Substring(0, 8));
-            if (before.Bytes != null)
+            var name = asideName ?? NewAsideName();
+            var kept = await KeepBothAsync(name, before.Bytes, read.Bytes);
+            if (kept.Status == SaveStatus.Conflict)
             {
-                var good = await BackendCall(() => backend.WriteAsync(name + "-older", before.Bytes, null),
-                    SaveStatus.NoAnswer);
-                if (good.Status != SaveStatus.Done)
-                {
-                    return new SaveAnswer<T>(good.Status, detail: good.Detail);
-                }
+                // What the last try left there is of another save.
+                name = NewAsideName();
+                kept = await KeepBothAsync(name, before.Bytes, read.Bytes);
             }
 
-            var copy = await BackendCall(() => backend.WriteAsync(name, read.Bytes, null), SaveStatus.NoAnswer);
-            if (copy.Status != SaveStatus.Done)
+            asideName = name;
+            if (kept.Status != SaveStatus.Done)
             {
-                return new SaveAnswer<T>(copy.Status, detail: copy.Detail);
+                return new SaveAnswer<T>(kept.Status, detail: kept.Detail);
             }
 
             var removed = await BackendCall(() => backend.DeleteAsync(type.Name, read.Revision), SaveStatus.NoAnswer);
@@ -383,12 +382,42 @@ namespace Shared.Persistence
                 case SaveStatus.Done:
                 case SaveStatus.Missing:
                     Know(null);
+                    asideName = null;
                     return new SaveAnswer<T>(SaveStatus.Done, nothingStored: true, detail: name);
                 case SaveStatus.Conflict:
                     return await HoldAsync(removed.Status, await ReadAsync(false), removed.Detail);
                 default:
                     return new SaveAnswer<T>(removed.Status, detail: removed.Detail);
             }
+        }
+
+        private string NewAsideName()
+        {
+            // One that was set aside before gets another name of the same length, not a longer one each time.
+            var at = type.Name.IndexOf(Kept, StringComparison.Ordinal);
+            return string.Format(CultureInfo.InvariantCulture, "{0}{1}{2:yyyyMMddHHmmss}-{3}",
+                at < 0 ? type.Name : type.Name.Substring(0, at), Kept, DateTime.UtcNow,
+                Guid.NewGuid().ToString("N").Substring(0, 8));
+        }
+
+        private async Task<BackendAnswer> KeepBothAsync(string name, byte[] older, byte[] bytes)
+        {
+            var kept = older == null ? new BackendAnswer(SaveStatus.Done) : await KeepAsync(name + "-older", older);
+            return kept.Status == SaveStatus.Done ? await KeepAsync(name, bytes) : kept;
+        }
+
+        // Done as well if the same is there already, from a try before this one.
+        private async Task<BackendAnswer> KeepAsync(string name, byte[] bytes)
+        {
+            var written = await BackendCall(() => backend.WriteAsync(name, bytes, null), SaveStatus.NoAnswer);
+            if (written.Status != SaveStatus.Conflict)
+            {
+                return written;
+            }
+
+            var stored = await BackendCall(() => backend.ReadAsync(name, false), SaveStatus.Failed);
+            var isOther = stored.Status == SaveStatus.Done ? !stored.Bytes.SequenceEqual(bytes) : IsKept(stored.Status);
+            return isOther ? written : stored;
         }
 
         private void RunRebase(Request request)

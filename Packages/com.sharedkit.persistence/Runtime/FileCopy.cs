@@ -44,7 +44,7 @@ namespace Shared.Persistence
         internal byte[] Content { get; private set; }
 
         /// <summary>Puts a new copy in place of an older one and returns its revision.</summary>
-        internal static string Write(FileStream file, long number, byte[] content)
+        internal static string Write(FileStream file, long number, byte[] content, Action beforeFinishing)
         {
             var hash = Hash(content, 0, content.Length);
             var start = string.Format(CultureInfo.InvariantCulture, "{0} {1} {2} {3} {4}", Mark, Layout, number,
@@ -56,6 +56,7 @@ namespace Shared.Persistence
             file.Write(new byte[LineLength], 0, LineLength);
             file.Write(content, 0, content.Length);
             file.Flush(true);
+            beforeFinishing?.Invoke();
             file.Position = 0;
             file.Write(line, 0, LineLength);
             file.Flush(true);

@@ -75,6 +75,30 @@ namespace Shared.Persistence.Tests
             }
         }
 
+        [Test]
+        public async Task AWriteThatFailsLeavesNoFileBehind()
+        {
+            var full = new FileBackend(folder) { BeforeFinishing = () => throw new IOException("full") };
+            Assert.AreEqual(SaveStatus.Failed, (await full.WriteAsync("fleet", Bytes("first"), null)).Status);
+            CollectionAssert.IsEmpty(Directory.GetFiles(folder, "save.*"));
+
+            var first = await Write("fleet", "first", null);
+            var second = await Write("fleet", "second", first);
+            Assert.AreEqual(SaveStatus.Failed, (await full.WriteAsync("fleet", Bytes("third"), second)).Status);
+            CollectionAssert.AreEqual(new[] { SecondCopy }, Directory.GetFiles(folder, "save.*"));
+            await AssertStored("fleet", Bytes("second"), second);
+            await Write("fleet", "third", second);
+        }
+
+        [Test]
+        public async Task DeletingClearsAWriteThatWasCutOff()
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(FirstCopy, new byte[200]);
+            Assert.AreEqual(SaveStatus.Missing, (await new Saves(Backend).Open(Type).DeleteAsync()).Status);
+            CollectionAssert.IsEmpty(Directory.GetFiles(folder, "save.*"));
+        }
+
         // It was answered with Done, so going back to the one before must not pass for the newest.
         [Test]
         public async Task AFinishedSaveThatIsDamagedOrShortenedIsUnreadable()

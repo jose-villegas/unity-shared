@@ -150,6 +150,64 @@ namespace Shared.Persistence.Tests
             await AssertStillOffered();
         }
 
+        [TestCase(1, 0, SaveStatus.Failed)]
+        [TestCase(2, 0, SaveStatus.Failed)]
+        [TestCase(0, 1, SaveStatus.Failed)]
+        [TestCase(1, 0, SaveStatus.NoAnswer)]
+        [TestCase(2, 0, SaveStatus.NoAnswer)]
+        [TestCase(0, 1, SaveStatus.NoAnswer)]
+        public async Task SettingAsideAgainAfterItFailedLeavesNoSecondCopies(int write, int delete, SaveStatus how)
+        {
+            await SaveThenDamage();
+            var stopping = new Stopping(server) { StopWrite = write, StopDelete = delete, How = how };
+            var document = new Saves(stopping).Open(Third());
+            Assert.AreEqual(how, (await document.SetAsideAsync()).Status);
+            await AssertStillOffered();
+
+            var aside = await document.SetAsideAsync();
+            Assert.AreEqual(SaveStatus.Done, aside.Status, aside.Detail);
+            CollectionAssert.AreEqual(new[] { aside.Detail, aside.Detail + "-older" },
+                (await server.Elsewhere.ListAsync("purse")).Names);
+            Assert.AreEqual("7", (await Load(Third().Named(aside.Detail + "-older"))).Text);
+            CollectionAssert.AreEqual(new byte[] { 1, 2, 3 },
+                (await server.Elsewhere.ReadAsync(aside.Detail, false)).Bytes);
+
+            await server.Elsewhere.WriteAsync("purse", new byte[] { 4 }, null);
+            Assert.AreNotEqual(aside.Detail, (await document.SetAsideAsync()).Detail, "Another save, another name");
+        }
+
+        [Test]
+        public async Task SettingAsideAnotherSaveThanTheFirstTimeKeepsBoth()
+        {
+            await server.Elsewhere.WriteAsync("purse", new byte[] { 1 }, null);
+            var stopping = new Stopping(server) { StopDelete = 1, How = SaveStatus.Failed };
+            var document = new Saves(stopping).Open(Third());
+            await document.SetAsideAsync();
+            var first = (await server.Elsewhere.ListAsync("purse.kept-")).Names.Single();
+            await server.Elsewhere.WriteAsync("purse", new byte[] { 2 },
+                (await server.Elsewhere.ReadAsync("purse", false)).Revision);
+
+            var aside = await document.SetAsideAsync();
+            Assert.AreEqual(SaveStatus.Done, aside.Status, aside.Detail);
+            Assert.AreNotEqual(first, aside.Detail);
+            CollectionAssert.AreEqual(new byte[] { 1 }, (await server.Elsewhere.ReadAsync(first, false)).Bytes);
+            CollectionAssert.AreEqual(new byte[] { 2 }, (await server.Elsewhere.ReadAsync(aside.Detail, false)).Bytes);
+        }
+
+        [Test]
+        public async Task ADamagedCopyFromTheFirstTryIsNotInTheWay()
+        {
+            await server.Elsewhere.WriteAsync("purse", new byte[] { 1 }, null);
+            var damaging = new Stopping(server) { StopWrite = 1, How = SaveStatus.NoAnswer };
+            var document = new Saves(damaging).Open(Third());
+            await document.SetAsideAsync();
+            damaging.DamagedName = (await server.Elsewhere.ListAsync("purse.kept-")).Names.Single();
+
+            var aside = await document.SetAsideAsync();
+            Assert.AreEqual(SaveStatus.Done, aside.Status, aside.Detail);
+            Assert.AreNotEqual(damaging.DamagedName, aside.Detail);
+        }
+
         [Test]
         public async Task WhatWasSetAsideKeepsAShortNameWhenSetAsideAgain()
         {
@@ -307,6 +365,56 @@ namespace Shared.Persistence.Tests
             public Task<BackendAnswer> DeleteAsync(string name, string expected)
             {
                 return real.DeleteAsync(name, expected);
+            }
+
+            public Task<SaveList> ListAsync(string prefix)
+            {
+                return real.ListAsync(prefix);
+            }
+        }
+
+        /// <summary>Carries out one write or delete without saying so, or not at all.</summary>
+        private sealed class Stopping : ISaveBackend
+        {
+            private readonly ISaveBackend real;
+
+            internal int StopWrite;
+            internal int StopDelete;
+            internal SaveStatus How;
+            internal string DamagedName;
+
+            public BackendTraits Traits => real.Traits;
+
+            internal Stopping(ISaveBackend real)
+            {
+                this.real = real;
+            }
+
+            public Task<BackendAnswer> ReadAsync(string name, bool older)
+            {
+                return name == DamagedName
+                    ? Task.FromResult(new BackendAnswer(SaveStatus.Unreadable, new byte[] { 0 }, "damaged"))
+                    : real.ReadAsync(name, older);
+            }
+
+            public async Task<BackendAnswer> WriteAsync(string name, byte[] bytes, string expected)
+            {
+                if (--StopWrite != 0)
+                {
+                    return await real.WriteAsync(name, bytes, expected);
+                }
+
+                if (How == SaveStatus.NoAnswer)
+                {
+                    await real.WriteAsync(name, bytes, expected);
+                }
+
+                return new BackendAnswer(How);
+            }
+
+            public Task<BackendAnswer> DeleteAsync(string name, string expected)
+            {
+                return --StopDelete == 0 ? Task.FromResult(new BackendAnswer(How)) : real.DeleteAsync(name, expected);
             }
 
             public Task<SaveList> ListAsync(string prefix)

@@ -367,6 +367,38 @@ namespace Shared.Persistence.Tests
         }
 
         [Test]
+        public async Task ASaveThatThrowsIsNotCarriedOutLater()
+        {
+            var cancel = new CancellationTokenSource();
+            var gone = cancel.Token;
+            cancel.Dispose();
+            server.HoldNext();
+            var first = purse.SaveAsync(new Purse { Cash = 1 });
+            var threw = Throws(2);
+            var waiting = purse.SaveAsync(new Purse { Cash = 3 });
+            Assert.AreEqual(threw, Throws(4));
+            server.Release();
+            await first;
+
+            // Not every runtime minds the token.
+            Assert.AreEqual(threw ? 3 : 4, Current(await waiting));
+            Assert.AreEqual(2, server.Writes);
+
+            bool Throws(int cash)
+            {
+                try
+                {
+                    _ = purse.SaveAsync(new Purse { Cash = cash }, gone);
+                    return false;
+                }
+                catch (ObjectDisposedException)
+                {
+                    return true;
+                }
+            }
+        }
+
+        [Test]
         public async Task FlushingWaitsForEveryDocument()
         {
             var other = saves.Open(Type.Named("other"));
