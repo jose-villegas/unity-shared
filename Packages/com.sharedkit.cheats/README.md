@@ -52,6 +52,21 @@ private void UnloadScene() => scene?.Dispose();
 private void OnDestroy() => menu?.Dispose();
 ```
 
+### Screens
+
+`Register` adds entries for every screen. `Enter` adds a screen's own and makes it the current one until you dispose the handle:
+
+```csharp
+private void OnEnable() => screen = menu.Enter("Map", new CheatRow("reveal", "World", "Reveal all").Button(Reveal));
+private void OnDisable() => screen?.Dispose();
+```
+
+- The current screen comes first with its name as heading, then the general entries under Everywhere. Other screens are not shown and their getters are not called.
+- The screen entered last covers the ones before it. Leaving it brings back the one below, so an overlay needs no extra code. Entries entered under the same name are shown together.
+- A change keeps an open sheet, the search, the stars and the input hold. Each screen has its own scroll position, folds and tag. Stars and chips of another screen stay stored and return with it. A number still being typed into a row is dropped.
+- IDs are unique across all screens still entered, and `Enter` throws on a duplicate. Dispose the old handle before you enter the same screen again. `Enter` with a name alone is fine for a screen without entries.
+- A screen that loads while the menu is open gets no `Opened` of its own. Keep a flag from `Opened` to `Closed`, and start the new screen with its input held while the flag is set.
+
 The magnifier opens search and tags. Search matches a row's name and combines with one tag. Press the magnifier again to clear the filter and hide the field. Starred actions come first. Star a reading to keep it on screen as a non-interactive chip while closed. The package saves nothing. For persistent stars call `menu.RestoreStars(savedIds)` at startup, even before scenes register. Save a copy in the game's own store with `menu.Closed += () => SaveStars(menu.ExportStars());`.
 
 - Chain controls to stack them. Use `.Inline(line => line.Button(...).Switch(...))` to share a wrapping line. Buttons, switches and labels can take live captions.

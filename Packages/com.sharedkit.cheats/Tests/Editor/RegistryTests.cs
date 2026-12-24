@@ -64,6 +64,69 @@ namespace Shared.Cheats.Tests
         }
 
         [Test]
+        public void TheScreenEnteredLastComesFirstAndLeavingItBringsBackTheOneBelow()
+        {
+            using var entries = new MenuEntries();
+            var changes = 0;
+            entries.Changed += () => changes++;
+            var general = Button("general");
+            var map = Button("map", "Map");
+            var load = Diagnostic.Reading("load", "Tools", "Load", () => "1");
+            entries.Register(new[] { general });
+            Assert.IsNull(entries.Context);
+            Assert.AreEqual(0, entries.Local);
+            var below = entries.Register(new[] { map, load }, "Map");
+            CollectionAssert.AreEqual(new[] { map, load, general }, entries.Items);
+            entries.ToggleStar(load);
+            Assert.IsTrue(entries.HasChips);
+
+            var above = entries.Register(new[] { Button("shop") }, "Shop");
+            Assert.AreEqual("Shop", entries.Context);
+            CollectionAssert.AreEqual(new[] { "shop", "general" }, entries.Items.Select(item => item.Id));
+            Assert.IsFalse(entries.HasChips, "Another screen's reading is no chip here");
+            CollectionAssert.AreEqual(new[] { "load" }, entries.ExportStars());
+            CollectionAssert.IsEmpty(entries.Tags);
+            Assert.IsFalse(entries.Contains(map));
+            Assert.Throws<ArgumentException>(() => entries.Register(new[] { Button("map") }));
+
+            above.Dispose();
+            Assert.AreEqual("Map", entries.Context);
+            Assert.IsTrue(entries.HasChips);
+            Assert.IsTrue(entries.IsLocal(map));
+            Assert.IsFalse(entries.IsLocal(general));
+
+            using var next = entries.Register(new[] { Button("shop") }, "Shop");
+            changes = 0;
+            below.Dispose();
+            Assert.AreEqual(0, changes, "A covered screen leaves unseen");
+            Assert.AreEqual("Shop", entries.Context);
+            next.Dispose();
+            Assert.IsNull(entries.Context);
+            CollectionAssert.AreEqual(new[] { general }, entries.Items);
+        }
+
+        [Test]
+        public void EntriesEnteredUnderOneNameAreShownTogether()
+        {
+            using var entries = new MenuEntries();
+            var old = entries.Register(new[] { Button("one") }, "Map");
+            // The same IDs are refused until the earlier handle is disposed. The earlier entries stay.
+            Assert.Throws<ArgumentException>(() => entries.Register(new[] { Button("one") }, "Map"));
+            Assert.AreEqual(1, entries.Local);
+            var more = entries.Register(new[] { Button("two") }, "Map");
+            CollectionAssert.AreEqual(new[] { "one", "two" }, entries.Items.Select(item => item.Id));
+            old.Dispose();
+            using var again = entries.Register(new[] { Button("one") }, "Map");
+            CollectionAssert.AreEqual(new[] { "two", "one" }, entries.Items.Select(item => item.Id));
+            // A screen can have nothing of its own.
+            using var empty = entries.Register(Array.Empty<MenuEntry>(), "Map");
+            again.Dispose();
+            more.Dispose();
+            Assert.AreEqual("Map", entries.Context);
+            Assert.AreEqual(0, entries.Local);
+        }
+
+        [Test]
         public void ActionsCanRemoveTheirOwnSceneWithoutRunningAStaleSetter()
         {
             var used = 0;

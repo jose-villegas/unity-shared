@@ -1,6 +1,6 @@
 {
     "name": "com.sharedkit.cheats",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "displayName": "Cheats",
     "description": "A UI Toolkit sheet for developer controls, live diagnostics and recent logs.",
     "unity": "6000.6",
