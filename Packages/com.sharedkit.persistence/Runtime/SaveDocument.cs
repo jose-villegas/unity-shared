@@ -13,8 +13,6 @@ namespace Shared.Persistence
     /// </summary>
     internal sealed class SaveDocument<T> : OpenDocument, ISaveDocument<T> where T : class
     {
-        private const string Kept = ".kept-";
-
         private readonly ISaveBackend backend;
         private readonly ISaveFormat format;
         private readonly SaveType<T> type;
@@ -32,9 +30,19 @@ namespace Shared.Persistence
 
         // What the game knows of. Only the request under way touches these.
         private bool known;
+        private long clock;
+        private long knownSince;
+        private long heldSince;
         private string basis;
         private SaveAnswer<T> unseen;
+
+        // What a delete may remove: the state the game knows of, or an unreadable one once the game was told of it.
+        private string removable;
+        private string unreadable;
         private readonly HashSet<string> unanswered = new();
+
+        // Where a save that couldn't be set aside to the end was going to.
+        private string asideName;
 
         private enum Kind
         {
@@ -91,12 +99,12 @@ namespace Shared.Persistence
                 throw new ArgumentException("What can't be read is set aside or deleted, not written over.", nameof(seen));
             }
 
-            Enqueue(new Request(Kind.Rebase) { Seen = seen }, default);
+            Enqueue(new Request(Kind.Rebase) { Seen = seen }, default, out _);
         }
 
         public void Rebase(Saved<T> seen)
         {
-            Enqueue(new Request(Kind.Rebase) { State = seen ?? throw new ArgumentNullException(nameof(seen)) }, default);
+            Enqueue(new Request(Kind.Rebase) { State = seen ?? throw new ArgumentNullException(nameof(seen)) }, default, out _);
         }
 
         internal override Task FlushAsync()
@@ -122,7 +130,7 @@ namespace Shared.Persistence
                 return Task.FromCanceled<SaveAnswer<T>>(ct);
             }
 
-            var answer = Enqueue(new Request(kind) { Value = value }, ct);
+            var answer = Enqueue(new Request(kind) { Value = value }, ct, out var asked);
             if (!inline)
             {
                 _ = PumpAsync();
@@ -136,22 +144,50 @@ namespace Shared.Persistence
                 Drain();
             }
 
+            var told = TellAsync(answer, asked);
+
+            // A save that a worker makes has to be complete after a flush, when the game's code may not run any more.
+            return savesOnWorker && kind == Kind.Save ? answer : told;
+        }
+
+        /// <summary>
+        /// Runs right before the game's own code behind its await. Until then, a frame later or never if the wait was
+        /// cancelled, requests go out with what the game knew before, and the backend tells if that is no longer stored.
+        /// </summary>
+        private async Task<SaveAnswer<T>> TellAsync(Task<SaveAnswer<T>> asked, Request request)
+        {
+            var answer = await asked;
+
+            // Missing after setting aside: an earlier try went through, and its answer was lost.
+            var isLoaded = (request.Kind == Kind.Load && answer.Status == SaveStatus.Done)
+                || ((request.Kind == Kind.Load || request.Kind == Kind.SetAside) && answer.Status == SaveStatus.Missing);
+            if (isLoaded || IsKept(answer.Status))
+            {
+                _ = Enqueue(new Request(Kind.Rebase) { Load = isLoaded ? request : null, Seen = answer }, default, out _);
+            }
+
             return answer;
         }
 
-        private Task<SaveAnswer<T>> Enqueue(Request request, CancellationToken ct)
+        /// <param name="taken">The one that is carried out: this, or the waiting one it was added to.</param>
+        private Task<SaveAnswer<T>> Enqueue(Request request, CancellationToken ct, out Request taken)
         {
             lock (queueGate)
             {
                 var last = waiting.Count > 0 ? waiting[waiting.Count - 1] : null;
                 if (last != null && last.Kind == request.Kind && request.Kind != Kind.Rebase)
                 {
+                    // First what may throw, on a token whose source is disposed: then nothing was asked for.
+                    var shared = last.Answer.Wait(ct);
                     last.Value = request.Value;
-                    return last.Answer.Wait(ct);
+                    taken = last;
+                    return shared;
                 }
 
+                var answer = request.Answer.Wait(ct);
                 waiting.Add(request);
-                return request.Answer.Wait(ct);
+                taken = request;
+                return answer;
             }
         }
 
@@ -208,13 +244,13 @@ namespace Shared.Persistence
                 switch (request.Kind)
                 {
                     case Kind.Load:
-                        return await RunLoadAsync();
+                        return await RunLoadAsync(request);
                     case Kind.Save:
                         return await RunSaveAsync(request.Value);
                     case Kind.Delete:
                         return await RunDeleteAsync();
                     case Kind.SetAside:
-                        return await RunSetAsideAsync();
+                        return await RunSetAsideAsync(request);
                     default:
                         RunRebase(request);
                         return null;
@@ -226,16 +262,15 @@ namespace Shared.Persistence
             }
         }
 
-        private async Task<SaveAnswer<T>> RunLoadAsync()
+        private async Task<SaveAnswer<T>> RunLoadAsync(Request request)
         {
             var read = await ReadAsync(false);
+            request.Arrived = ++clock;
             switch (read.Status)
             {
                 case SaveStatus.Done:
-                    Know(read.State.Revision);
                     return new SaveAnswer<T>(SaveStatus.Done, read.State);
                 case SaveStatus.Missing:
-                    Know(null);
                     return new SaveAnswer<T>(SaveStatus.Missing, nothingStored: true);
                 case SaveStatus.Unreadable:
                 case SaveStatus.NewerVersion:
@@ -297,21 +332,21 @@ namespace Shared.Persistence
                 return unseen;
             }
 
+            var expected = removable;
             if (!known)
             {
                 var stored = await ReadAsync(false);
-                if (stored.Status != SaveStatus.Done && !IsKept(stored.Status))
+                if (stored.Status != SaveStatus.Done && stored.Status != SaveStatus.Missing && !IsKept(stored.Status))
                 {
-                    return new SaveAnswer<T>(stored.Status, nothingStored: stored.Status == SaveStatus.Missing,
-                        detail: stored.Detail);
+                    return new SaveAnswer<T>(stored.Status, detail: stored.Detail);
                 }
 
-                Know(stored.Revision);
+                expected = stored.Revision;
             }
 
             while (true)
             {
-                var answer = await BackendCall(() => backend.DeleteAsync(type.Name, basis), SaveStatus.NoAnswer);
+                var answer = await BackendCall(() => backend.DeleteAsync(type.Name, expected), SaveStatus.NoAnswer);
                 switch (answer.Status)
                 {
                     case SaveStatus.Done:
@@ -323,6 +358,7 @@ namespace Shared.Persistence
                         var read = await ReadAsync(false);
                         if (answer.Status == SaveStatus.Conflict && IsOwn(read))
                         {
+                            expected = read.Revision;
                             continue;
                         }
 
@@ -333,9 +369,10 @@ namespace Shared.Persistence
             }
         }
 
-        private async Task<SaveAnswer<T>> RunSetAsideAsync()
+        private async Task<SaveAnswer<T>> RunSetAsideAsync(Request request)
         {
             var read = await ReadAsync(false);
+            request.Arrived = ++clock;
             if (!IsKept(read.Status))
             {
                 return read.Status == SaveStatus.Done
@@ -356,25 +393,19 @@ namespace Shared.Persistence
                     detail: ProblemBefore(before));
             }
 
-            // One that was set aside before gets another name of the same length, not a longer one each time.
-            var at = type.Name.IndexOf(Kept, StringComparison.Ordinal);
-            var name = string.Format(CultureInfo.InvariantCulture, "{0}{1}{2:yyyyMMddHHmmss}-{3}",
-                at < 0 ? type.Name : type.Name.Substring(0, at), Kept, DateTime.UtcNow,
-                Guid.NewGuid().ToString("N").Substring(0, 8));
-            if (before.Bytes != null)
+            var name = asideName ?? NewAsideName();
+            var kept = await KeepBothAsync(name, before.Bytes, read.Bytes);
+            if (kept.Status == SaveStatus.Conflict || IsKept(kept.Status))
             {
-                var good = await BackendCall(() => backend.WriteAsync(name + "-older", before.Bytes, null),
-                    SaveStatus.NoAnswer);
-                if (good.Status != SaveStatus.Done)
-                {
-                    return new SaveAnswer<T>(good.Status, detail: good.Detail);
-                }
+                // What the last try left there is of another save, or damaged by now.
+                name = NewAsideName();
+                kept = await KeepBothAsync(name, before.Bytes, read.Bytes);
             }
 
-            var copy = await BackendCall(() => backend.WriteAsync(name, read.Bytes, null), SaveStatus.NoAnswer);
-            if (copy.Status != SaveStatus.Done)
+            asideName = name;
+            if (kept.Status != SaveStatus.Done)
             {
-                return new SaveAnswer<T>(copy.Status, detail: copy.Detail);
+                return new SaveAnswer<T>(kept.Status, detail: kept.Detail);
             }
 
             var removed = await BackendCall(() => backend.DeleteAsync(type.Name, read.Revision), SaveStatus.NoAnswer);
@@ -383,12 +414,42 @@ namespace Shared.Persistence
                 case SaveStatus.Done:
                 case SaveStatus.Missing:
                     Know(null);
+                    asideName = null;
                     return new SaveAnswer<T>(SaveStatus.Done, nothingStored: true, detail: name);
                 case SaveStatus.Conflict:
                     return await HoldAsync(removed.Status, await ReadAsync(false), removed.Detail);
                 default:
                     return new SaveAnswer<T>(removed.Status, detail: removed.Detail);
             }
+        }
+
+        private string NewAsideName()
+        {
+            // One that was set aside before gets another name of the same length, not a longer one each time.
+            var at = type.Name.IndexOf(Kept, StringComparison.Ordinal);
+            return string.Format(CultureInfo.InvariantCulture, "{0}{1}{2:yyyyMMddHHmmss}-{3}",
+                at < 0 ? type.Name : type.Name.Substring(0, at), Kept, DateTime.UtcNow,
+                Guid.NewGuid().ToString("N").Substring(0, 8));
+        }
+
+        private async Task<BackendAnswer> KeepBothAsync(string name, byte[] older, byte[] bytes)
+        {
+            var kept = older == null ? new BackendAnswer(SaveStatus.Done) : await KeepAsync(name + "-older", older);
+            return kept.Status == SaveStatus.Done ? await KeepAsync(name, bytes) : kept;
+        }
+
+        // Done as well if the same is there already, from a try before this one.
+        private async Task<BackendAnswer> KeepAsync(string name, byte[] bytes)
+        {
+            var written = await BackendCall(() => backend.WriteAsync(name, bytes, null), SaveStatus.NoAnswer);
+            if (written.Status != SaveStatus.Conflict)
+            {
+                return written;
+            }
+
+            var stored = await BackendCall(() => backend.ReadAsync(name, false), SaveStatus.Failed);
+            var isOther = stored.Status == SaveStatus.Done ? !stored.Bytes.SequenceEqual(bytes) : IsKept(stored.Status);
+            return isOther ? written : stored;
         }
 
         private void RunRebase(Request request)
@@ -399,10 +460,41 @@ namespace Shared.Persistence
                 return;
             }
 
+            if (request.Load != null)
+            {
+                // The game's own save, its word on another answer or a later load may be newer than what this one found.
+                if (request.Load.Arrived > knownSince)
+                {
+                    // So may an answer that holds the saves back: the game has yet to see that one.
+                    var held = request.Load.Arrived < heldSince ? unseen : null;
+                    Know(request.Seen.TryGetCurrent(out var loaded) ? loaded.Revision : null);
+                    knownSince = request.Load.Arrived;
+                    unseen = held;
+                }
+
+                return;
+            }
+
+            if (IsKept(request.Seen.Status))
+            {
+                // Another may be there by now. Then a delete finds that one, and not whatever is there.
+                known = true;
+                if (request.Seen == unseen)
+                {
+                    // It can be deleted now, but never saved over.
+                    knownSince = heldSince;
+                    basis = null;
+                    removable = unreadable;
+                }
+
+                return;
+            }
+
             // Several callers get the answer that holds the saves back. Once one of them has gone on from it, the
-            // others' word for it is old.
+            // others' word for it is old. The game knows of something all the same.
             if (request.Seen != unseen)
             {
+                known |= request.Seen.NothingStored || request.Seen.TryGetCurrent(out _);
                 return;
             }
 
@@ -424,7 +516,9 @@ namespace Shared.Persistence
         private void Know(string revision)
         {
             known = true;
+            knownSince = ++clock;
             basis = revision;
+            removable = revision;
             unseen = null;
             unanswered.Clear();
         }
@@ -438,12 +532,14 @@ namespace Shared.Persistence
             }
 
             basis = read.Revision;
+            removable = read.Revision;
             return true;
         }
 
         /// <summary>Holds later saves back until the game has seen what is stored.</summary>
         private async Task<SaveAnswer<T>> HoldAsync(SaveStatus status, Reading read, string detail)
         {
+            heldSince = ++clock;
             if (read.Status == SaveStatus.Done)
             {
                 unseen = new SaveAnswer<T>(status, read.State, detail: detail);
@@ -454,7 +550,7 @@ namespace Shared.Persistence
             }
             else if (IsKept(read.Status))
             {
-                Know(read.Revision);
+                unreadable = read.Revision;
                 var before = read.Status == SaveStatus.Unreadable ? await ReadAsync(true) : default;
                 var isProblem = before.Status != SaveStatus.Done && before.Status != SaveStatus.Missing;
                 unseen = new SaveAnswer<T>(read.Status, before.State,
@@ -559,6 +655,12 @@ namespace Shared.Persistence
             internal T Value;
             internal SaveAnswer<T> Seen;
             internal Saved<T> State;
+
+            /// <summary>When a load's answer came, by the document's own clock.</summary>
+            internal long Arrived;
+
+            /// <summary>The load whose answer, in <see cref="Seen"/>, the game has.</summary>
+            internal Request Load;
 
             internal Request(Kind kind)
             {

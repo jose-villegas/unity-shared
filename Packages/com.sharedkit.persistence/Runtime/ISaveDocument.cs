@@ -11,7 +11,10 @@ namespace Shared.Persistence
     {
         /// <summary>
         /// Reads what is stored. An <see cref="SaveStatus.Unreadable"/> one brings the state before it, if the backend
-        /// has one that can be read; if there is one and it can't, the detail says so.
+        /// has one that can be read; if there is one and it can't, the detail says so. What it brings counts as seen when
+        /// the game's code behind its await runs, not when it arrives. Behind <c>Task.WhenAll</c> that code runs later, and
+        /// the load counts as seen before the game reads it: ask for no save in between. A load that was cancelled changes
+        /// nothing, and one that is older than a save's answer doesn't let later saves through.
         /// </summary>
         Task<SaveAnswer<T>> LoadAsync(CancellationToken ct = default);
 
@@ -21,13 +24,19 @@ namespace Shared.Persistence
         /// <para>
         /// While one save is under way only the newest of the later ones waits; it answers for those it replaced. After
         /// <see cref="SaveStatus.Refused"/> or <see cref="SaveStatus.Conflict"/> every save gets that same answer until
-        /// the game says that it has seen it, with <see cref="Rebase(SaveAnswer{T})"/> or a load.
+        /// the game says that it has seen it, with <see cref="Rebase(SaveAnswer{T})"/> or a load. A save asked for
+        /// before a load's answer was seen follows the state known before it, so it gets <see cref="SaveStatus.Conflict"/>
+        /// if another one is stored.
         /// </para>
         /// </summary>
         /// <param name="whole">Belongs to the document from here on: hand over a copy the game no longer changes.</param>
         Task<SaveAnswer<T>> SaveAsync(T whole, CancellationToken ct = default);
 
-        /// <summary>Removes the save, an unreadable one too, and the state before it.</summary>
+        /// <summary>
+        /// Removes the save and the state before it. Before the game has loaded, saved or been told of anything, that is
+        /// whatever is there. After that it is only what the game knows: <see cref="SaveStatus.Conflict"/> says that
+        /// another state is stored. An unreadable save or one of a newer version is removed once the game has that answer.
+        /// </summary>
         Task<SaveAnswer<T>> DeleteAsync(CancellationToken ct = default);
 
         /// <summary>

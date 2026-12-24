@@ -28,6 +28,9 @@ namespace Shared.Persistence
         private readonly object gate = new();
         private readonly Stopwatch waited = new();
 
+        // For tests: a disk that is full, say.
+        internal Action BeforeFinishing;
+
         public BackendTraits Traits => BackendTraits.Inline | BackendTraits.AnyThread;
 
         /// <param name="folder">
@@ -41,6 +44,7 @@ namespace Shared.Persistence
             }
 
             this.folder = Path.GetFullPath(folder);
+            RealStore.CheckFolder(this.folder);
         }
 
         public Task<BackendAnswer> ReadAsync(string name, bool older)
@@ -74,10 +78,20 @@ namespace Shared.Persistence
                     return new BackendAnswer(SaveStatus.Conflict);
                 }
 
-                using var file = Open(stored.Current?.Path == PathOf(name, 0) ? PathOf(name, 1) : PathOf(name, 0),
-                    FileMode.Create, FileAccess.Write, FileShare.None);
-                var revision = FileCopy.Write(file, (stored.Current?.Number ?? 0) + 1, bytes);
-                return new BackendAnswer(SaveStatus.Done, revision: revision);
+                var path = stored.Current?.Path == PathOf(name, 0) ? PathOf(name, 1) : PathOf(name, 0);
+                var file = Open(path, FileMode.Create, FileAccess.Write, FileShare.None);
+                try
+                {
+                    var revision = FileCopy.Write(file, (stored.Current?.Number ?? 0) + 1, bytes, BeforeFinishing);
+                    file.Dispose();
+                    return new BackendAnswer(SaveStatus.Done, revision: revision);
+                }
+                catch
+                {
+                    // What was here is gone already, and on a full disk the rest is only in the way.
+                    Clear(file, path);
+                    throw;
+                }
             });
         }
 
@@ -88,6 +102,9 @@ namespace Shared.Persistence
                 var stored = Look(name);
                 if (stored.Status == SaveStatus.Missing)
                 {
+                    // A write cut off may have left something.
+                    File.Delete(PathOf(name, 0));
+                    File.Delete(PathOf(name, 1));
                     return new BackendAnswer(SaveStatus.Missing);
                 }
 
@@ -129,6 +146,8 @@ namespace Shared.Persistence
         // Between looking and writing nobody else may write, another copy of the game included.
         private T Locked<T>(Func<T> work, Func<string, T> failed)
         {
+            // Again, as it may have been made before the tests began.
+            RealStore.CheckFolder(folder);
             lock (gate)
             {
                 try
@@ -160,6 +179,27 @@ namespace Shared.Persistence
                 {
                     Thread.Sleep(5);
                 }
+            }
+        }
+
+        private static void Clear(FileStream file, string path)
+        {
+            try
+            {
+                file.Dispose();
+            }
+            catch (IOException)
+            {
+                // It flushes what it still has, which fails for the same reason; the file is closed all the same.
+            }
+
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception problem) when (problem is IOException || problem is UnauthorizedAccessException)
+            {
+                // It stays, as a write cut off.
             }
         }
 

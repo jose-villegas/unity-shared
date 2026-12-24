@@ -20,9 +20,9 @@ namespace Shared.Persistence
     }
 
     /// <summary>
-    /// One of the two files of a save: a line of 128 bytes, <c>copy 1 {number} {length} {hash} {check}</c>, and the bytes
-    /// behind it. The higher number is the later one; the hash covers the bytes, the check the line. The line is written
-    /// last: while it is zeros, the write hasn't finished.
+    /// One of the two files of a save, or its value in PlayerPrefs: a line of 128 bytes,
+    /// <c>copy 1 {number} {length} {hash} {check}</c>, and the bytes behind it. The higher number is the later one; the
+    /// hash covers the bytes, the check the line. The line is written last: while it is zeros, the write hasn't finished.
     /// </summary>
     internal sealed class FileCopy
     {
@@ -44,22 +44,30 @@ namespace Shared.Persistence
         internal byte[] Content { get; private set; }
 
         /// <summary>Puts a new copy in place of an older one and returns its revision.</summary>
-        internal static string Write(FileStream file, long number, byte[] content)
+        internal static string Write(FileStream file, long number, byte[] content, Action beforeFinishing)
         {
-            var hash = Hash(content, 0, content.Length);
-            var start = string.Format(CultureInfo.InvariantCulture, "{0} {1} {2} {3} {4}", Mark, Layout, number,
-                content.Length, hash).PadRight(CheckedLength);
-            var line = Encoding.ASCII.GetBytes(start + CheckOf(Encoding.ASCII.GetBytes(start)) + "\n");
+            var line = LineOf(number, content, out var revision);
 
             // The content has to be on the disk before the line says so, not only on its way there: a power cut may
             // leave any part of what is on its way.
             file.Write(new byte[LineLength], 0, LineLength);
             file.Write(content, 0, content.Length);
             file.Flush(true);
+            beforeFinishing?.Invoke();
             file.Position = 0;
             file.Write(line, 0, LineLength);
             file.Flush(true);
-            return RevisionOf(number, hash);
+            return revision;
+        }
+
+        /// <summary>The line that goes before the bytes of a copy.</summary>
+        internal static byte[] LineOf(long number, byte[] content, out string revision)
+        {
+            var hash = Hash(content, 0, content.Length);
+            var start = string.Format(CultureInfo.InvariantCulture, "{0} {1} {2} {3} {4}", Mark, Layout, number,
+                content.Length, hash).PadRight(CheckedLength);
+            revision = RevisionOf(number, hash);
+            return Encoding.ASCII.GetBytes(start + CheckOf(Encoding.ASCII.GetBytes(start)) + "\n");
         }
 
         internal static FileCopy Parse(string path, byte[] file)

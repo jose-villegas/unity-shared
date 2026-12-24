@@ -25,14 +25,70 @@ what happened, and the game decides what to do about it.**
   `.Upgrade<FleetSave, FleetSave>(from: 1, old => old)`.
 - **One backend and one `Saves` for each player.** After another one signed in, make both anew and open the documents
   again: what the old ones know belongs to the account before.
+- **Loads.** What a load brings counts as seen when the game's code behind the `await` runs, not when it arrives. A save or
+  a delete asked for before that goes by what the game knew until then, and gets `Conflict` if something else is stored.
+  A cancelled load changes nothing. Behind `Task.WhenAll` the code runs later than the load counts as seen: await a load
+  itself, or ask for no save until its answer was read.
+- **Deletes.** Before the game has loaded or saved anything, `DeleteAsync` removes whatever is there. After that it removes
+  only what the game knows, and an unreadable or newer save only once the game was told of it.
 - **Order.** Requests to a document run one after another. While one save is under way only the newest of the later ones
   waits, and answers for those it replaced.
 - **When the app goes away**, save and call `FlushAsync`. Over a backend on the device both are finished when it returns.
-  Over a server they are only sent, if that: the next load tells.
+  Over a server they are only sent, if that: the next load tells. A save of `Settings` asked for while they are being
+  loaded or set aside waits for that, and `FlushAsync` doesn't know of it.
 - **Threads.** Call it from the main thread. A backend on the device that allows it writes ordinary saves on another, so
   hand over a document the game no longer changes. The type's `Check` and the format run there too: nothing of Unity's
   in them but `JsonUtility`.
-- **The web** has no threads and the package waits without them, but a server backend hasn't been tried in a web player.
+- **The web** has no threads and the package waits without them, but nothing of it has been tried in a web player yet.
+
+## Settings
+
+`Settings` are values under keys, `int`, `float` and `string`, kept as one document of whichever `ISaves` the game hands
+over. They are loaded once and then read without waiting:
+
+```csharp
+public async Task OpenSettingsAsync(ISaves saves, CancellationToken ct)
+{
+    var opening = Settings.OpenAsync(saves, "settings", new PlayerPrefsKeys(), ct);
+    view.ShowWaiting(!opening.IsCompleted);     // over a backend on the device they are there at once
+    settings = await opening;                   // an ISettingsDocument
+    view.ShowWaiting(false);
+    view.SetTextSize(settings.GetInt("TextSize", 100));
+}
+
+public async Task SetTextSizeAsync(int percent)
+{
+    settings.SetInt("TextSize", percent);
+    view.SetTextSize(percent);
+    var answer = await settings.SaveAsync();
+    if (answer.Status == SaveStatus.Conflict)
+    {
+        settings.Take(answer);                  // everything as stored, so the other settings may look different now
+        settings.SetInt("TextSize", percent);   // and once more what the player just chose
+        answer = await settings.SaveAsync();
+    }
+
+    view.ShowSaved(answer.Status);
+}
+```
+
+- **Three interfaces.** `ISettingsReader` reads, `ISettings` also sets and saves, and `ISettingsDocument` is for the one
+  place that opens them and decides after a `Conflict`. All three can be mocked, and none says where the settings are kept.
+- **`Opened`** is the answer to the last load that brought them, or to the last one as long as none did. Unless it is
+  `Done` or `Missing` the settings aren't known, and each gives its older value, or else its fallback; whether to play on
+  like that is up to the game. To ask again, call `LoadAsync` on them. `OpenAsync` over the same `ISaves` does that too
+  and gives back the same object, never a second one. Either way, what was set and not saved is gone once the load has
+  brought them.
+- **`Take` or `Keep` after a `Conflict`.** `Take` goes on with what is stored; set again what the player just chose. `Keep`
+  goes on with the values here and replaces the whole document, so a setting changed elsewhere is lost. It refuses, with
+  `false`, if what is stored was never seen: after a start without an answer the game knows only what was set since, and
+  every other choice of the player would be gone.
+- **A slider** sets its value at every step and saves once, when it is let go.
+- **Earlier builds.** A key that the document doesn't have is looked up in the reader given to `OpenAsync`. With
+  `PlayerPrefsKeys` that is the same key in PlayerPrefs, of the same kind. It is never written or deleted there, so the
+  earlier build still finds its own. `Delete` holds for both. It is looked up there each time, so keep a text that is
+  needed every frame.
+- **Other packages** that ask for a store of their own, for a language or a volume, get a few lines over `ISettings`.
 
 ## Files
 
@@ -48,13 +104,25 @@ hash tells damage from a whole save.
   after one, a power cut may leave the save before.
 - **On the web**, set `autoSyncPersistentDataPath` in the page's template, or the browser forgets the files.
 
+## PlayerPrefs
+
+`PlayerPrefsBackend` keeps small saves, such as settings, as one text each under a prefix of the game's. A text of more
+than 2048 characters, about 1400 bytes of save, is answered with `Failed`: that is what Unity advises for a value, and the
+constructor takes another limit. That is enough for about 20 settings; for more, raise it or take files. A damaged save
+that is set aside may be longer. There is no older state to fall back on, and Unity doesn't say whether the device took
+the value, so for a game's progress take files.
+
+**Two running copies of a game** can overwrite each other's PlayerPrefs unseen, on every system: each reads them once at
+its start and Unity has no lock for them. The `Conflict` between two copies is only told by files.
+
 ## Assemblies
 
 | Assembly | Holds |
 |---|---|
 | `Shared.Persistence` | the interface, `Saves` and the backends |
 | `Shared.Persistence.Testing` | for a game's tests: `FakeBackend`, and `SaveBackendContract`, the tests every backend has to pass. Only compiled where the package is listed under `testables` |
-| `Shared.Persistence.Tests` | EditMode tests |
+| `Shared.Persistence.TestGuard` | keeps tests away from the real saves, in every project with the Test Framework 1.4.0 or later |
+| `Shared.Persistence.Tests`, `.PlayTests` | EditMode tests, and in Play Mode those for the guard and for a load over several frames |
 
 ## Wiring it in a game
 
@@ -228,6 +296,19 @@ public async Task ARefusedPurchaseIsTakenBack()
 }
 ```
 
+## Tests never touch the real saves
+
+PlayerPrefs and `Application.persistentDataPath` belong to whoever sits at the machine, and every editor of a project
+shares them. While Unity runs tests, both are refused: `FileBackend` in that folder, `PlayerPrefsBackend` and
+`PlayerPrefsKeys` throw and log an error, so the test fails. Nothing has to be switched on. Give a test a `MemoryBackend`,
+a `FakeBackend` or a folder of its own. In Play Mode they are refused before the game's own start, its
+`RuntimeInitializeOnLoadMethod` code too.
+
+What runs before the tests in Edit Mode isn't guarded: `IPrebuildSetup`, `TestCaseSource` and static constructors of tests.
+
+Code of the game's own that touches PlayerPrefs or that folder joins in with `RealStore.Check("PlayerPrefs")` or
+`RealStore.CheckFolder(folder)` before it does. Tests run in a player are not guarded: that player has its own saves.
+
 ## A backend of your own
 
 Implement the five members of `ISaveBackend` and derive a fixture from `SaveBackendContract`:
@@ -262,3 +343,7 @@ document's classes, each class inside them and each old version, in a `link.xml`
 ```
 
 Check it once in a player built with the game's stripping level: save a document with every field set, load it, compare.
+
+## Unity versions
+
+Tested on 6000.6.3f1 only. `package.json` lets 6000.0 and later take it, but no earlier version has been tried.
