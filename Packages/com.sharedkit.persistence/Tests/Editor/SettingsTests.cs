@@ -337,6 +337,61 @@ namespace Shared.Persistence.Tests
             Assert.AreEqual(SaveStatus.Missing, (await Open()).Opened.Status);
         }
 
+        // The first load's answer to the save tells of values that the second load has replaced as well.
+        [Test]
+        public async Task AfterTwoLoadsThatEachOvertookASaveNeitherAnswerCanBeKept()
+        {
+            var settings = await Open();
+            var answers = new List<SaveAnswer<SettingsSave>>();
+            for (var volume = 3; volume < 5; volume++)
+            {
+                var elsewhere = await Open();
+                elsewhere.SetInt("volume", volume);
+                await elsewhere.SaveAsync();
+                server.HoldNext();
+                var loading = settings.LoadAsync();
+                settings.SetInt("size", 90);
+                var saving = settings.SaveAsync();
+                server.Release();
+                await loading;
+                answers.Add(await saving);
+            }
+
+            foreach (var answer in answers)
+            {
+                Assert.AreEqual(SaveStatus.Conflict, answer.Status);
+                Assert.IsFalse(settings.Keep(answer));
+            }
+
+            Assert.AreEqual((4, 1), (settings.GetInt("volume", 1), settings.GetInt("size", 1)));
+        }
+
+        [Test]
+        public async Task WhatWasKeptIsNoLongerKeptOnceALoadHasReplacedIt()
+        {
+            var (settings, answer) = await RunIntoAConflict();
+            Assert.IsTrue(settings.Keep(answer));
+            Assert.IsTrue(settings.Keep(answer), "Still the same values");
+            await settings.LoadAsync();
+            Assert.IsFalse(settings.Keep(answer));
+        }
+
+        // The game starts offline, and opens them once more while a button still holds the first.
+        [Test]
+        public async Task OpenedAgainTheyAreTheSame()
+        {
+            var saves = new Saves(server);
+            server.IsOffline = true;
+            var first = await Settings.OpenAsync(saves, "settings");
+            Assert.AreEqual(SaveStatus.Offline, first.Opened.Status);
+            server.IsOffline = false;
+            var second = await Settings.OpenAsync(saves, "settings");
+            Assert.AreSame(first, second);
+            Assert.AreEqual(SaveStatus.Missing, first.Opened.Status);
+            Assert.AreNotSame(first, await Settings.OpenAsync(saves, "other"));
+            Assert.AreNotSame(first, await Settings.OpenAsync(new Saves(server), "settings"));
+        }
+
         // Both waited for the same answer, and the second hasn't come through when the game goes on from the first.
         [TestCase(true)]
         [TestCase(false)]

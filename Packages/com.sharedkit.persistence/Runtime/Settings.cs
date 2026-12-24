@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -18,8 +19,10 @@ namespace Shared.Persistence
         private const string String = "string";
         private const string Deleted = "deleted";
 
+        private static readonly ConditionalWeakTable<ISaves, Dictionary<string, Settings>> Opens = new();
+
         private readonly ISaveDocument<SettingsSave> document;
-        private readonly ISettingsReader old;
+        private ISettingsReader old;
         private Dictionary<string, SettingsEntry> values = new(StringComparer.Ordinal);
 
         // Whether the values here began with what was stored, and so may take its place.
@@ -29,22 +32,24 @@ namespace Shared.Persistence
         private readonly List<Task<SaveAnswer<SettingsSave>>> open = new();
         private SaveAnswer<SettingsSave> settled;
 
+        // Those answered when the game last decided to keep the values here, for as long as they are the same.
+        private readonly HashSet<SaveAnswer<SettingsSave>> kept = new();
+
         // Saves asked for during a load wait for it here, all for one answer.
         private int loads;
         private Pending<SaveAnswer<SettingsSave>> heldBack;
-        private SaveAnswer<SettingsSave> overtaken;
 
         public SaveAnswer<SettingsSave> Opened { get; private set; }
 
-        private Settings(ISaveDocument<SettingsSave> document, ISettingsReader old)
+        private Settings(ISaveDocument<SettingsSave> document)
         {
             this.document = document;
-            this.old = old;
         }
 
         /// <summary>
         /// Loads the settings. Over a backend that is <see cref="BackendTraits.Inline"/> the task is complete when this
-        /// returns, so a game has them in its first frame.
+        /// returns, so a game has them in its first frame. Opened again over the same <see cref="ISaves"/> they are the
+        /// same object, loaded again: two would replace each other's values.
         /// </summary>
         /// <param name="name">The document's name, as in <see cref="SaveType{T}"/>.</param>
         /// <param name="old">
@@ -59,7 +64,15 @@ namespace Shared.Persistence
                 throw new ArgumentNullException(nameof(saves));
             }
 
-            var settings = new Settings(saves.Open(new SaveType<SettingsSave>(name, 1).Check(FindProblem)), old);
+            var document = saves.Open(new SaveType<SettingsSave>(name, 1).Check(FindProblem));
+            var opened = Opens.GetOrCreateValue(saves);
+            if (!opened.TryGetValue(name, out var settings))
+            {
+                settings = new Settings(document);
+                opened.Add(name, settings);
+            }
+
+            settings.old = old ?? settings.old;
             settings.Opened = await settings.LoadAsync(ct);
             return settings;
         }
@@ -76,9 +89,8 @@ namespace Shared.Persistence
                     if (heldBack != null)
                     {
                         answer.TryGetCurrent(out var current);
-                        overtaken = new SaveAnswer<SettingsSave>(SaveStatus.Conflict, current, current == null,
-                            "A load took the place of what was to be saved.");
-                        heldBack.Finish(overtaken);
+                        heldBack.Finish(new SaveAnswer<SettingsSave>(SaveStatus.Conflict, current, current == null,
+                            "A load took the place of what was to be saved."));
                         heldBack = null;
                     }
                 }
@@ -169,19 +181,16 @@ namespace Shared.Persistence
                 return false;
             }
 
-            LookThroughAnswers();
-            if (!seen || answer == overtaken)
+            // One that isn't open is old. If the values here were replaced since, there is nothing left of them to keep.
+            if (!IsOpen(answer) || !seen)
             {
-                return false;
+                return kept.Contains(answer);
             }
 
-            if (IsOpen(answer))
-            {
-                document.Rebase(answer);
-                settled = answer;
-                CloseAnswered();
-            }
-
+            document.Rebase(answer);
+            settled = answer;
+            kept.UnionWith(open.Where(asked => asked.IsCompleted).Select(asked => asked.Result));
+            CloseAnswered();
             return true;
         }
 
@@ -270,6 +279,7 @@ namespace Shared.Persistence
                 ? stored.Value.Entries.Select(Copy).ToDictionary(entry => entry.Key, StringComparer.Ordinal)
                 : new Dictionary<string, SettingsEntry>(StringComparer.Ordinal);
             seen = true;
+            kept.Clear();
             CloseAnswered();
         }
 
