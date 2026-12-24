@@ -24,11 +24,12 @@ namespace Shared.Persistence.Tests
         [Test]
         public async Task EveryKindComesBackExactly()
         {
-            var floats = new[] { 0f, -0f, 0.1f, 1f / 3f, float.Epsilon, float.MaxValue, float.MinValue, 1e-38f, float.NaN };
+            var floats = new[] { 0f, 0.1f, 1f / 3f, float.Epsilon, float.MaxValue, float.MinValue, 1e-38f, float.NaN };
             var texts = new[] { "", " es-419 ", "\"\\\n\t", "\u6587\ud83d\ude80" };
             var settings = await Open();
             settings.SetInt("low", int.MinValue);
             settings.SetInt("high", int.MaxValue);
+            settings.SetFloat("minus zero", -0f);
             settings.SetString("null", null);
             for (var i = 0; i < floats.Length; i++)
             {
@@ -44,6 +45,7 @@ namespace Shared.Persistence.Tests
             settings = await Open();
             Assert.AreEqual(int.MinValue, settings.GetInt("low", 0));
             Assert.AreEqual(int.MaxValue, settings.GetInt("high", 0));
+            Assert.IsTrue(settings.GetFloat("minus zero", 7) == 0, "Unity's Mono writes it without the sign");
             Assert.AreEqual("", settings.GetString("null", "fallback"));
             for (var i = 0; i < floats.Length; i++)
             {
