@@ -709,37 +709,48 @@ namespace Shared.Cheats.Tests
         }
 
         [UnityTest]
-        public IEnumerator OptionsOnSeveralLinesKeepTheirHeightAndCoverNothing()
+        public IEnumerator AControlOnSeveralLinesKeepsItsButtonsApart(
+            [Values("Choice", "Dropdown", "Inline", "Stepper")] string kind)
         {
             yield return new EnterPlayMode();
             using var stage = new Stage();
             stage.Rotate();
             var labels = new[] { "x1", "x4", "x16", "x64", "x256", "x1024" };
-            stage.Menu.Register(new CheatRow("load", "Tools", "Load")
-                .Choice("Amount", labels, () => 0, _ => { })
-                .Dropdown("Mode", labels, () => 0, _ => { })
-                .Button("Next", () => { }));
+            var row = new CheatRow("load", "Tools", "Load");
+            stage.Menu.Register((kind switch
+            {
+                "Choice" => row.Choice("Amount", labels, () => 0, _ => { }),
+                "Dropdown" => row.Dropdown("Amount", labels, () => 0, _ => { }),
+                "Inline" => row.Inline(line =>
+                {
+                    foreach (var label in labels)
+                    {
+                        line.Button(label, () => { });
+                    }
+                }),
+                _ => row.Stepper("Amount in every step", () => 0, _ => { })
+            }).Button("Next", () => { }));
             stage.Menu.Open();
             yield return Frames();
-            var row = stage.Root.Q(className: "cheats-row");
-            Submit(row.Q(className: "cheats-dropdown").Q<Button>("fold"));
-            yield return Frames();
-            foreach (var grid in row.Query("options").ToList())
+            var controls = stage.Root.Q(className: "cheats-row").Q("controls");
+            if (kind == "Dropdown")
             {
-                Assert.Greater(grid.Children().Select(option => Mathf.Round(option.worldBound.yMin)).Distinct().Count(), 1, "Too wide to wrap");
+                var fold = controls.Q<Button>("fold");
+                CheckFace(fold);
+                Submit(fold);
+                yield return Frames();
             }
-            var hits = row.Query<Button>(className: "cheats-hit").ToList();
-            Assert.AreEqual(2 * labels.Length + 2, hits.Count);
+            Assert.Greater(controls[0].layout.height, 60, "The control has to need several lines");
+            var hits = controls.Query<Button>(className: "cheats-hit").ToList();
+            var own = kind switch { "Stepper" => 2, "Dropdown" => labels.Length + 1, _ => labels.Length };
+            Assert.AreEqual(own + 1, hits.Count);
             for (var i = 0; i < hits.Count; i++)
             {
-                var box = hits[i].worldBound;
-                var face = hits[i].Q<Label>("face");
-                Assert.AreEqual(48, box.height, 0.5f, face.text);
-                Assert.AreEqual(3, face.worldBound.yMin - box.yMin, 0.5f, face.text);
-                Assert.AreEqual(3, box.yMax - face.worldBound.yMax, 0.5f, face.text);
+                var face = CheckFace(hits[i]);
                 for (var other = 0; other < i; other++)
                 {
-                    Assert.IsFalse(face.worldBound.Overlaps(hits[other].Q<Label>("face").worldBound), $"{face.text} covers another button");
+                    var covered = hits[other].Q<Label>(className: "cheats-face");
+                    Assert.IsFalse(face.worldBound.Overlaps(covered.worldBound), $"{face.text} covers {covered.text}");
                 }
             }
         }
@@ -912,6 +923,16 @@ namespace Shared.Cheats.Tests
             cancel.target = root.Q<Button>("fold");
             root.Q<Button>("fold").SendEvent(cancel);
             Assert.IsFalse(stage.Menu.IsOpen);
+        }
+
+        private static Label CheckFace(Button hit)
+        {
+            var face = hit.Q<Label>(className: "cheats-face");
+            var box = hit.worldBound;
+            Assert.AreEqual(48, box.height, 0.5f, face.text);
+            Assert.AreEqual(3, face.worldBound.yMin - box.yMin, 0.5f, face.text);
+            Assert.AreEqual(3, box.yMax - face.worldBound.yMax, 0.5f, face.text);
+            return face;
         }
 
         private static void CheckCorner(PanelSettings panel, VisualElement face)
