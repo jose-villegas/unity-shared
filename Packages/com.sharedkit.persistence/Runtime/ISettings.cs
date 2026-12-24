@@ -37,9 +37,10 @@ namespace Shared.Persistence
     public interface ISettingsDocument : ISettings
     {
         /// <summary>
-        /// What opening them was answered with. Unless it is <see cref="SaveStatus.Done"/> or
-        /// <see cref="SaveStatus.Missing"/>, the settings are not known: every one gives its older value or its fallback.
-        /// Playing on like that is up to the game.
+        /// The answer to the last load that brought the settings or found none, the one by <c>OpenAsync</c> included. As
+        /// long as there was none it is the last load's: unless it is <see cref="SaveStatus.Done"/> or
+        /// <see cref="SaveStatus.Missing"/>, the settings are not known, and every one gives its older value or its
+        /// fallback. Playing on like that is up to the game. A later load that fails is only told by its own answer.
         /// </summary>
         SaveAnswer<SettingsSave> Opened { get; }
 
@@ -75,7 +76,8 @@ namespace Shared.Persistence
         bool Keep(SaveAnswer<SettingsSave> answer);
 
         /// <summary>
-        /// Moves an unreadable document away, as <see cref="ISaveDocument{T}.SetAsideAsync"/> does. The values here stay.
+        /// Moves an unreadable document away, as <see cref="ISaveDocument{T}.SetAsideAsync"/> does. The values here stay. A
+        /// save asked for meanwhile waits, as during a load.
         /// </summary>
         Task<SaveAnswer<SettingsSave>> SetAsideAsync(CancellationToken ct = default);
     }

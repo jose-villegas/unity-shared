@@ -28,15 +28,16 @@ namespace Shared.Persistence
         // Whether the values here began with what was stored, and so may take its place.
         private bool seen;
 
-        // Those whose answer the game may still go on from. Once it has gone on from one, all that were there are old.
+        // Those whose answer the game may still go on from, in the order they were asked for. The document answers in that
+        // order too, so once the game has gone on from one, all before it are old, also those that have yet to arrive.
         private readonly List<Task<SaveAnswer<SettingsSave>>> open = new();
         private SaveAnswer<SettingsSave> settled;
 
         // Those answered when the game last decided to keep the values here, for as long as they are the same.
         private readonly HashSet<SaveAnswer<SettingsSave>> kept = new();
 
-        // Saves asked for during a load wait for it here, all for one answer.
-        private int loads;
+        // Saves asked for during a load or while setting aside wait for it here, all for one answer.
+        private int holds;
         private Pending<SaveAnswer<SettingsSave>> heldBack;
 
         public SaveAnswer<SettingsSave> Opened { get; private set; }
@@ -49,7 +50,7 @@ namespace Shared.Persistence
         /// <summary>
         /// Loads the settings. Over a backend that is <see cref="BackendTraits.Inline"/> the task is complete when this
         /// returns, so a game has them in its first frame. Opened again over the same <see cref="ISaves"/> they are the
-        /// same object, loaded again: two would replace each other's values.
+        /// same object, loaded again, and what was set and not saved is gone: two would replace each other's values.
         /// </summary>
         /// <param name="name">The document's name, as in <see cref="SaveType{T}"/>.</param>
         /// <param name="old">
@@ -73,26 +74,25 @@ namespace Shared.Persistence
             }
 
             settings.old = old ?? settings.old;
-            settings.Opened = await settings.LoadAsync(ct);
+            await settings.LoadAsync(ct);
             return settings;
         }
 
         public async Task<SaveAnswer<SettingsSave>> LoadAsync(CancellationToken ct = default)
         {
-            loads++;
+            holds++;
             try
             {
                 var answer = await document.LoadAsync(ct);
-                if (answer.Status == SaveStatus.Done || answer.Status == SaveStatus.Missing)
+                if (IsKnown(answer) || Opened == null || !IsKnown(Opened))
                 {
+                    Opened = answer;
+                }
+
+                if (IsKnown(answer))
+                {
+                    CloseUpTo(null);
                     Use(answer);
-                    if (heldBack != null)
-                    {
-                        answer.TryGetCurrent(out var current);
-                        heldBack.Finish(new SaveAnswer<SettingsSave>(SaveStatus.Conflict, current, current == null,
-                            "A load took the place of what was to be saved."));
-                        heldBack = null;
-                    }
                 }
                 else
                 {
@@ -103,18 +103,14 @@ namespace Shared.Persistence
             }
             finally
             {
-                loads--;
-                if (loads == 0 && heldBack != null)
-                {
-                    _ = SaveHeldBackAsync();
-                }
+                LetGo();
             }
         }
 
         public Task<SaveAnswer<SettingsSave>> SaveAsync(CancellationToken ct = default)
         {
             // One that is cancelled already isn't asked for at all.
-            if (loads == 0 || ct.IsCancellationRequested)
+            if (holds == 0 || ct.IsCancellationRequested)
             {
                 return SaveNowAsync(ct);
             }
@@ -123,7 +119,16 @@ namespace Shared.Persistence
             return heldBack.Wait(ct);
         }
 
-        // The load brought nothing, or nobody waited for it.
+        private void LetGo()
+        {
+            holds--;
+            if (holds == 0 && heldBack != null)
+            {
+                _ = SaveHeldBackAsync();
+            }
+        }
+
+        // The values here are still those that were to be saved.
         private async Task SaveHeldBackAsync()
         {
             var held = heldBack;
@@ -153,8 +158,8 @@ namespace Shared.Persistence
                 return true;
             }
 
+            CloseUpTo(answer);
             Use(answer);
-            settled = answer;
             if (answer.Status != SaveStatus.Unreadable)
             {
                 document.Rebase(answer);
@@ -188,15 +193,22 @@ namespace Shared.Persistence
             }
 
             document.Rebase(answer);
-            settled = answer;
             kept.UnionWith(open.Where(asked => asked.IsCompleted).Select(asked => asked.Result));
-            CloseAnswered();
+            CloseUpTo(answer);
             return true;
         }
 
-        public Task<SaveAnswer<SettingsSave>> SetAsideAsync(CancellationToken ct = default)
+        public async Task<SaveAnswer<SettingsSave>> SetAsideAsync(CancellationToken ct = default)
         {
-            return document.SetAsideAsync(ct);
+            holds++;
+            try
+            {
+                return await document.SetAsideAsync(ct);
+            }
+            finally
+            {
+                LetGo();
+            }
         }
 
         public bool Has(string key)
@@ -280,13 +292,27 @@ namespace Shared.Persistence
                 : new Dictionary<string, SettingsEntry>(StringComparer.Ordinal);
             seen = true;
             kept.Clear();
-            CloseAnswered();
+            if (heldBack != null)
+            {
+                // What it was to store is gone.
+                heldBack.Finish(new SaveAnswer<SettingsSave>(SaveStatus.Conflict, stored, stored == null,
+                    "Other values took the place of what was to be saved."));
+                heldBack = null;
+            }
         }
 
-        // A save still under way may yet bring something new, or the answer just settled once more.
-        private void CloseAnswered()
+        private static bool IsKnown(SaveAnswer<SettingsSave> answer)
         {
-            open.RemoveAll(asked => asked.IsCompleted);
+            return answer.Status == SaveStatus.Done || answer.Status == SaveStatus.Missing;
+        }
+
+        /// <param name="answer">Null for one newer than all of them.</param>
+        private void CloseUpTo(SaveAnswer<SettingsSave> answer)
+        {
+            open.RemoveRange(0, answer == null
+                ? open.Count
+                : open.FindLastIndex(asked => asked.IsCompletedSuccessfully && asked.Result == answer) + 1);
+            settled = answer;
         }
 
         // The game gets to see a document's entries, in an answer, and could change them.

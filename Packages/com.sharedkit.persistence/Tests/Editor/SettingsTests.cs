@@ -392,6 +392,62 @@ namespace Shared.Persistence.Tests
             Assert.AreNotSame(first, await Settings.OpenAsync(new Saves(server), "settings"));
         }
 
+        // A save waits for a load, an older conflict is taken meanwhile, and the load is given up.
+        [Test]
+        public async Task TakingDuringALoadIsToldToTheSaveThatWaits()
+        {
+            var (settings, answer) = await RunIntoAConflict();
+            server.HoldNext();
+            using var limit = new CancellationTokenSource();
+            var loading = settings.LoadAsync(limit.Token);
+            settings.SetInt("chosen", 1);
+            var saving = settings.SaveAsync();
+            Assert.IsTrue(settings.Take(answer));
+            limit.Cancel();
+            await AssertCancelled(loading);
+            server.Release();
+            Assert.AreEqual(SaveStatus.Conflict, (await saving).Status, "The choice is gone from here");
+            settings.SetInt("chosen", 1);
+            Assert.AreEqual(SaveStatus.Done, (await settings.SaveAsync()).Status);
+            Assert.AreEqual(1, (await Open()).GetInt("chosen", 0));
+        }
+
+        [Test]
+        public async Task AnAnswerToAnEarlierSaveThatComesLastIsOld()
+        {
+            var document = new Scripted();
+            var settings = await Settings.OpenAsync(document, "settings");
+            var first = settings.SaveAsync();
+            var second = settings.SaveAsync();
+            document.Saves[1].SetResult(Stored(2));
+            Assert.IsTrue(settings.Take(await second));
+            document.Saves[0].SetResult(Stored(1));
+            Assert.IsTrue(settings.Take(await first));
+            Assert.AreEqual(2, settings.GetInt("size", 0));
+
+            static SaveAnswer<SettingsSave> Stored(int size)
+            {
+                var save = new SettingsSave { Entries = { new SettingsEntry { Key = "size", Kind = "int", Text = size.ToString() } } };
+                return new SaveAnswer<SettingsSave>(SaveStatus.Conflict, new Saved<SettingsSave>(save, size.ToString()));
+            }
+        }
+
+        [Test]
+        public async Task OpenedIsTheLastLoadThatBroughtTheSettings()
+        {
+            var saves = new Saves(server);
+            server.IsOffline = true;
+            var settings = await Settings.OpenAsync(saves, "settings");
+            await settings.LoadAsync();
+            Assert.AreEqual(SaveStatus.Offline, settings.Opened.Status);
+            server.IsOffline = false;
+            await settings.LoadAsync();
+            Assert.AreEqual(SaveStatus.Missing, settings.Opened.Status);
+            server.IsOffline = true;
+            await Settings.OpenAsync(saves, "settings");
+            Assert.AreEqual(SaveStatus.Missing, settings.Opened.Status, "They are still known");
+        }
+
         // Both waited for the same answer, and the second hasn't come through when the game goes on from the first.
         [TestCase(true)]
         [TestCase(false)]
