@@ -1,0 +1,12 @@
+using System.Threading.Tasks;
+
+namespace Shared.Persistence
+{
+    /// <summary>A document whatever its type, for <see cref="Saves"/> to keep.</summary>
+    internal abstract class OpenDocument
+    {
+        internal abstract int Version { get; }
+
+        internal abstract Task FlushAsync();
+    }
+}

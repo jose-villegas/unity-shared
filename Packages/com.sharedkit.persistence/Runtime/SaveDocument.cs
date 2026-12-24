@@ -1,0 +1,569 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Shared.Persistence
+{
+    /// <summary>
+    /// Carries out the requests to one document, one after another. Requests to a backend on the device run through on
+    /// the thread that takes them up: the caller's, or for an ordinary save a worker's.
+    /// </summary>
+    internal sealed class SaveDocument<T> : OpenDocument, ISaveDocument<T> where T : class
+    {
+        private const string Kept = ".kept-";
+
+        private readonly ISaveBackend backend;
+        private readonly ISaveFormat format;
+        private readonly SaveType<T> type;
+        private readonly bool inline;
+        private readonly bool savesOnWorker;
+
+        // Guards the queue; never held while anything runs.
+        private readonly object queueGate = new();
+        private readonly List<Request> waiting = new();
+        private Request underWay;
+        private bool pumping;
+
+        // Held by the thread that runs requests to an inline backend.
+        private readonly object runGate = new();
+
+        // What the game knows of. Only the request under way touches these.
+        private bool known;
+        private string basis;
+        private SaveAnswer<T> unseen;
+        private readonly HashSet<string> unanswered = new();
+
+        private enum Kind
+        {
+            Load,
+            Save,
+            Delete,
+            SetAside,
+            Rebase
+        }
+
+        internal override int Version => type.Version;
+
+        internal SaveDocument(ISaveBackend backend, ISaveFormat format, SaveType<T> type)
+        {
+            this.backend = backend;
+            this.format = format;
+            this.type = type;
+            inline = (backend.Traits & BackendTraits.Inline) != 0;
+#if !UNITY_WEBGL || UNITY_EDITOR
+            // The web has no threads.
+            savesOnWorker = inline && (backend.Traits & BackendTraits.AnyThread) != 0;
+#endif
+        }
+
+        public Task<SaveAnswer<T>> LoadAsync(CancellationToken ct = default)
+        {
+            return Ask(Kind.Load, null, ct);
+        }
+
+        public Task<SaveAnswer<T>> SaveAsync(T whole, CancellationToken ct = default)
+        {
+            return Ask(Kind.Save, whole ?? throw new ArgumentNullException(nameof(whole)), ct);
+        }
+
+        public Task<SaveAnswer<T>> DeleteAsync(CancellationToken ct = default)
+        {
+            return Ask(Kind.Delete, null, ct);
+        }
+
+        public Task<SaveAnswer<T>> SetAsideAsync(CancellationToken ct = default)
+        {
+            return Ask(Kind.SetAside, null, ct);
+        }
+
+        public void Rebase(SaveAnswer<T> seen)
+        {
+            if (seen == null)
+            {
+                throw new ArgumentNullException(nameof(seen));
+            }
+
+            if (IsKept(seen.Status))
+            {
+                throw new ArgumentException("What can't be read is set aside or deleted, not written over.", nameof(seen));
+            }
+
+            Enqueue(new Request(Kind.Rebase) { Seen = seen }, default);
+        }
+
+        public void Rebase(Saved<T> seen)
+        {
+            Enqueue(new Request(Kind.Rebase) { State = seen ?? throw new ArgumentNullException(nameof(seen)) }, default);
+        }
+
+        internal override Task FlushAsync()
+        {
+            if (inline)
+            {
+                Drain();
+                return Task.CompletedTask;
+            }
+
+            // They are carried out in order, so the last one is done when all are. A Rebase waits for the next request.
+            lock (queueGate)
+            {
+                var last = waiting.LastOrDefault(request => request.Kind != Kind.Rebase) ?? underWay;
+                return last == null ? Task.CompletedTask : last.Answer.Task;
+            }
+        }
+
+        private Task<SaveAnswer<T>> Ask(Kind kind, T value, CancellationToken ct)
+        {
+            if (ct.IsCancellationRequested)
+            {
+                return Task.FromCanceled<SaveAnswer<T>>(ct);
+            }
+
+            var answer = Enqueue(new Request(kind) { Value = value }, ct);
+            if (!inline)
+            {
+                _ = PumpAsync();
+            }
+            else if (savesOnWorker && kind == Kind.Save)
+            {
+                Task.Run(Drain);
+            }
+            else
+            {
+                Drain();
+            }
+
+            return answer;
+        }
+
+        private Task<SaveAnswer<T>> Enqueue(Request request, CancellationToken ct)
+        {
+            lock (queueGate)
+            {
+                var last = waiting.Count > 0 ? waiting[waiting.Count - 1] : null;
+                if (last != null && last.Kind == request.Kind && request.Kind != Kind.Rebase)
+                {
+                    last.Value = request.Value;
+                    return last.Answer.Wait(ct);
+                }
+
+                waiting.Add(request);
+                return request.Answer.Wait(ct);
+            }
+        }
+
+        private bool TryTakeNext(out Request request)
+        {
+            lock (queueGate)
+            {
+                underWay = request = waiting.Count > 0 ? waiting[0] : null;
+                if (request == null)
+                {
+                    pumping = false;
+                    return false;
+                }
+
+                waiting.RemoveAt(0);
+                return true;
+            }
+        }
+
+        private void Drain()
+        {
+            lock (runGate)
+            {
+                while (TryTakeNext(out var request))
+                {
+                    // Complete already: BackendCall sees to it.
+                    request.Answer.Finish(RunAsync(request).GetAwaiter().GetResult());
+                }
+            }
+        }
+
+        private async Task PumpAsync()
+        {
+            lock (queueGate)
+            {
+                if (pumping)
+                {
+                    return;
+                }
+
+                pumping = true;
+            }
+
+            while (TryTakeNext(out var request))
+            {
+                request.Answer.Finish(await RunAsync(request));
+            }
+        }
+
+        private async Task<SaveAnswer<T>> RunAsync(Request request)
+        {
+            try
+            {
+                switch (request.Kind)
+                {
+                    case Kind.Load:
+                        return await RunLoadAsync();
+                    case Kind.Save:
+                        return await RunSaveAsync(request.Value);
+                    case Kind.Delete:
+                        return await RunDeleteAsync();
+                    case Kind.SetAside:
+                        return await RunSetAsideAsync();
+                    default:
+                        RunRebase(request);
+                        return null;
+                }
+            }
+            catch (Exception problem)
+            {
+                return new SaveAnswer<T>(SaveStatus.Failed, detail: problem.Message);
+            }
+        }
+
+        private async Task<SaveAnswer<T>> RunLoadAsync()
+        {
+            var read = await ReadAsync(false);
+            switch (read.Status)
+            {
+                case SaveStatus.Done:
+                    Know(read.State.Revision);
+                    return new SaveAnswer<T>(SaveStatus.Done, read.State);
+                case SaveStatus.Missing:
+                    Know(null);
+                    return new SaveAnswer<T>(SaveStatus.Missing, nothingStored: true);
+                case SaveStatus.Unreadable:
+                case SaveStatus.NewerVersion:
+                    return await HoldAsync(read.Status, read, null);
+                default:
+                    return new SaveAnswer<T>(read.Status, detail: read.Detail);
+            }
+        }
+
+        private async Task<SaveAnswer<T>> RunSaveAsync(T value)
+        {
+            if (unseen != null)
+            {
+                return unseen;
+            }
+
+            var problem = type.FindProblem(value);
+            if (problem != null)
+            {
+                return new SaveAnswer<T>(SaveStatus.Failed, detail: problem);
+            }
+
+            var envelope = new SaveEnvelope(format.Name, type.Version, Guid.NewGuid().ToString("N"), DateTime.UtcNow);
+            var bytes = envelope.Wrap(format.Write(value));
+            while (true)
+            {
+                var answer = await BackendCall(() => backend.WriteAsync(type.Name, bytes, basis), SaveStatus.NoAnswer);
+                switch (answer.Status)
+                {
+                    case SaveStatus.Done:
+                        Know(answer.Revision);
+                        return new SaveAnswer<T>(SaveStatus.Done, new Saved<T>(value, basis, envelope.SavedAtUtc));
+                    case SaveStatus.Refused:
+                    case SaveStatus.Conflict:
+                    case SaveStatus.Unreadable:
+                    case SaveStatus.NewerVersion:
+                        var read = await ReadAsync(false);
+                        if (answer.Status == SaveStatus.Conflict && IsOwn(read))
+                        {
+                            continue;
+                        }
+
+                        return await HoldAsync(answer.Status, read, answer.Detail);
+                    case SaveStatus.NoAnswer:
+                    case SaveStatus.Failed:
+                        // It may be stored all the same.
+                        unanswered.Add(envelope.Id);
+                        break;
+                }
+
+                return new SaveAnswer<T>(answer.Status, detail: answer.Detail);
+            }
+        }
+
+        private async Task<SaveAnswer<T>> RunDeleteAsync()
+        {
+            if (unseen != null && !IsKept(unseen.Status))
+            {
+                return unseen;
+            }
+
+            if (!known)
+            {
+                var stored = await ReadAsync(false);
+                if (stored.Status != SaveStatus.Done && !IsKept(stored.Status))
+                {
+                    return new SaveAnswer<T>(stored.Status, nothingStored: stored.Status == SaveStatus.Missing,
+                        detail: stored.Detail);
+                }
+
+                Know(stored.Revision);
+            }
+
+            while (true)
+            {
+                var answer = await BackendCall(() => backend.DeleteAsync(type.Name, basis), SaveStatus.NoAnswer);
+                switch (answer.Status)
+                {
+                    case SaveStatus.Done:
+                    case SaveStatus.Missing:
+                        Know(null);
+                        return new SaveAnswer<T>(answer.Status, nothingStored: true);
+                    case SaveStatus.Refused:
+                    case SaveStatus.Conflict:
+                        var read = await ReadAsync(false);
+                        if (answer.Status == SaveStatus.Conflict && IsOwn(read))
+                        {
+                            continue;
+                        }
+
+                        return await HoldAsync(answer.Status, read, answer.Detail);
+                    default:
+                        return new SaveAnswer<T>(answer.Status, detail: answer.Detail);
+                }
+            }
+        }
+
+        private async Task<SaveAnswer<T>> RunSetAsideAsync()
+        {
+            var read = await ReadAsync(false);
+            if (!IsKept(read.Status))
+            {
+                return read.Status == SaveStatus.Done
+                    ? await HoldAsync(SaveStatus.Conflict, read, "It can be read.")
+                    : new SaveAnswer<T>(read.Status, nothingStored: read.Status == SaveStatus.Missing, detail: read.Detail);
+            }
+
+            if (read.Bytes == null)
+            {
+                return new SaveAnswer<T>(SaveStatus.Failed, detail: "The backend didn't bring what it can't read.");
+            }
+
+            // Deleting takes the state before with it, and that may be the last good one.
+            var before = await ReadAsync(true);
+            if (before.Status != SaveStatus.Missing && before.Bytes == null)
+            {
+                return new SaveAnswer<T>(IsKept(before.Status) ? SaveStatus.Failed : before.Status,
+                    detail: ProblemBefore(before));
+            }
+
+            // One that was set aside before gets another name of the same length, not a longer one each time.
+            var at = type.Name.IndexOf(Kept, StringComparison.Ordinal);
+            var name = string.Format(CultureInfo.InvariantCulture, "{0}{1}{2:yyyyMMddHHmmss}-{3}",
+                at < 0 ? type.Name : type.Name.Substring(0, at), Kept, DateTime.UtcNow,
+                Guid.NewGuid().ToString("N").Substring(0, 8));
+            if (before.Bytes != null)
+            {
+                var good = await BackendCall(() => backend.WriteAsync(name + "-older", before.Bytes, null),
+                    SaveStatus.NoAnswer);
+                if (good.Status != SaveStatus.Done)
+                {
+                    return new SaveAnswer<T>(good.Status, detail: good.Detail);
+                }
+            }
+
+            var copy = await BackendCall(() => backend.WriteAsync(name, read.Bytes, null), SaveStatus.NoAnswer);
+            if (copy.Status != SaveStatus.Done)
+            {
+                return new SaveAnswer<T>(copy.Status, detail: copy.Detail);
+            }
+
+            var removed = await BackendCall(() => backend.DeleteAsync(type.Name, read.Revision), SaveStatus.NoAnswer);
+            switch (removed.Status)
+            {
+                case SaveStatus.Done:
+                case SaveStatus.Missing:
+                    Know(null);
+                    return new SaveAnswer<T>(SaveStatus.Done, nothingStored: true, detail: name);
+                case SaveStatus.Conflict:
+                    return await HoldAsync(removed.Status, await ReadAsync(false), removed.Detail);
+                default:
+                    return new SaveAnswer<T>(removed.Status, detail: removed.Detail);
+            }
+        }
+
+        private void RunRebase(Request request)
+        {
+            if (request.State != null)
+            {
+                Know(request.State.Revision);
+                return;
+            }
+
+            // Several callers get the answer that holds the saves back. Once one of them has gone on from it, the
+            // others' word for it is old.
+            if (request.Seen != unseen)
+            {
+                return;
+            }
+
+            if (unseen.TryGetCurrent(out var current))
+            {
+                Know(current.Revision);
+            }
+            else if (unseen.NothingStored)
+            {
+                Know(null);
+            }
+            else
+            {
+                // What is stored is not known, so the next save will be told again.
+                unseen = null;
+            }
+        }
+
+        private void Know(string revision)
+        {
+            known = true;
+            basis = revision;
+            unseen = null;
+            unanswered.Clear();
+        }
+
+        // A save nobody answered did arrive, before or after the one that now runs into it.
+        private bool IsOwn(Reading read)
+        {
+            if (read.Id == null || !unanswered.Remove(read.Id))
+            {
+                return false;
+            }
+
+            basis = read.Revision;
+            return true;
+        }
+
+        /// <summary>Holds later saves back until the game has seen what is stored.</summary>
+        private async Task<SaveAnswer<T>> HoldAsync(SaveStatus status, Reading read, string detail)
+        {
+            if (read.Status == SaveStatus.Done)
+            {
+                unseen = new SaveAnswer<T>(status, read.State, detail: detail);
+            }
+            else if (read.Status == SaveStatus.Missing)
+            {
+                unseen = new SaveAnswer<T>(status, nothingStored: true, detail: detail);
+            }
+            else if (IsKept(read.Status))
+            {
+                Know(read.Revision);
+                var before = read.Status == SaveStatus.Unreadable ? await ReadAsync(true) : default;
+                var isProblem = before.Status != SaveStatus.Done && before.Status != SaveStatus.Missing;
+                unseen = new SaveAnswer<T>(read.Status, before.State,
+                    detail: isProblem ? read.Detail + " " + ProblemBefore(before) : read.Detail);
+            }
+            else
+            {
+                unseen = new SaveAnswer<T>(status, detail: detail ?? read.Detail);
+            }
+
+            return unseen;
+        }
+
+        private async Task<Reading> ReadAsync(bool older)
+        {
+            var answer = await BackendCall(() => backend.ReadAsync(type.Name, older), SaveStatus.Failed);
+            var read = new Reading
+            {
+                Status = answer.Status, Bytes = answer.Bytes, Revision = answer.Revision, Detail = answer.Detail
+            };
+            if (answer.Status != SaveStatus.Done)
+            {
+                return read;
+            }
+
+            try
+            {
+                if (!SaveEnvelope.TryUnwrap(answer.Bytes, out var envelope, out var document))
+                {
+                    read.Status = SaveStatus.NewerVersion;
+                    read.Detail = "Written by a later version of the package.";
+                    return read;
+                }
+
+                read.Id = envelope.Id;
+                if (envelope.Version > type.Version)
+                {
+                    read.Status = SaveStatus.NewerVersion;
+                    read.Detail = $"Version {envelope.Version}, and this game reads up to {type.Version}.";
+                    return read;
+                }
+
+                if (envelope.Format != format.Name)
+                {
+                    throw new FormatException($"Written as {envelope.Format}, not {format.Name}.");
+                }
+
+                var value = type.Read(format, document, envelope.Version);
+                read.State = new Saved<T>(value, answer.Revision, envelope.SavedAtUtc);
+            }
+            catch (Exception problem)
+            {
+                read.Status = SaveStatus.Unreadable;
+                read.Detail = problem.Message;
+            }
+
+            return read;
+        }
+
+        private async Task<BackendAnswer> BackendCall(Func<Task<BackendAnswer>> call, SaveStatus ifItThrows)
+        {
+            try
+            {
+                var task = call();
+                if (inline && !task.IsCompleted)
+                {
+                    throw new InvalidOperationException("The backend says it is inline and isn't.");
+                }
+
+                return await task;
+            }
+            catch (Exception problem)
+            {
+                return new BackendAnswer(ifItThrows, detail: problem.Message);
+            }
+        }
+
+        private static string ProblemBefore(Reading before)
+        {
+            return $"The state before it couldn't be read: {before.Status}. {before.Detail}";
+        }
+
+        private static bool IsKept(SaveStatus status)
+        {
+            return status == SaveStatus.Unreadable || status == SaveStatus.NewerVersion;
+        }
+
+        private struct Reading
+        {
+            internal SaveStatus Status;
+            internal Saved<T> State;
+            internal string Id;
+            internal string Revision;
+            internal byte[] Bytes;
+            internal string Detail;
+        }
+
+        private sealed class Request
+        {
+            internal readonly Pending<SaveAnswer<T>> Answer = new();
+            internal readonly Kind Kind;
+            internal T Value;
+            internal SaveAnswer<T> Seen;
+            internal Saved<T> State;
+
+            internal Request(Kind kind)
+            {
+                Kind = kind;
+            }
+        }
+    }
+}
