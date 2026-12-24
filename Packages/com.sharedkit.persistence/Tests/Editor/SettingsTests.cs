@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -21,10 +22,27 @@ namespace Shared.Persistence.Tests
             old = new OldStore();
         }
 
-        [Test]
-        public async Task EveryKindComesBackExactly()
+        [TestCase("")]
+        [TestCase("de-DE")]
+        [TestCase("ar-SA")]
+        public async Task EveryKindComesBackExactly(string culture)
         {
-            var floats = new[] { 0f, 0.1f, 1f / 3f, float.Epsilon, float.MaxValue, float.MinValue, 1e-38f, float.NaN };
+            var usual = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = new CultureInfo(culture);
+            try
+            {
+                await AssertEveryKindComesBack();
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = usual;
+            }
+        }
+
+        private async Task AssertEveryKindComesBack()
+        {
+            var floats = new[] { 0f, 0.1f, -1234.5f, 1f / 3f, float.Epsilon, float.MaxValue, float.MinValue, 1e-38f, float.NaN,
+                float.PositiveInfinity, float.NegativeInfinity };
             var texts = new[] { "", " es-419 ", "\"\\\n\t", "\u6587\ud83d\ude80" };
             var settings = await Open();
             settings.SetInt("low", int.MinValue);
@@ -47,10 +65,9 @@ namespace Shared.Persistence.Tests
             Assert.AreEqual(int.MaxValue, settings.GetInt("high", 0));
             Assert.IsTrue(settings.GetFloat("minus zero", 7) == 0, "Unity's Mono writes it without the sign");
             Assert.AreEqual("", settings.GetString("null", "fallback"));
-            for (var i = 0; i < floats.Length; i++)
-            {
-                CollectionAssert.AreEqual(BitConverter.GetBytes(floats[i]), BitConverter.GetBytes(settings.GetFloat("float" + i, 7)));
-            }
+            var changed = floats.Where((value, i) =>
+                !BitConverter.GetBytes(value).SequenceEqual(BitConverter.GetBytes(settings.GetFloat("float" + i, 7))));
+            CollectionAssert.IsEmpty(changed);
 
             for (var i = 0; i < texts.Length; i++)
             {
@@ -164,12 +181,174 @@ namespace Shared.Persistence.Tests
             }
             else
             {
-                settings.Keep(answer);
+                Assert.IsTrue(settings.Keep(answer));
             }
 
             Assert.AreEqual(take ? 130 : 90, settings.GetInt("size", 1));
             Assert.AreEqual(SaveStatus.Done, (await settings.SaveAsync()).Status);
             Assert.AreEqual(take ? 130 : 90, (await Open()).GetInt("size", 1));
+        }
+
+        // Everything the player once chose would be gone, and the answer would be Done.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task SettingsNeverSeenAreNotReplacedByTheFewSetSince(bool signedOut)
+        {
+            var settings = await Open();
+            settings.SetInt("size", 80);
+            settings.SetString("language", "ja");
+            await settings.SaveAsync();
+
+            server.IsSignedOut = signedOut;
+            server.IsOffline = !signedOut;
+            settings = await Open();
+            Assert.AreEqual(signedOut ? SaveStatus.NotSignedIn : SaveStatus.Offline, settings.Opened.Status);
+            server.IsSignedOut = server.IsOffline = false;
+            settings.SetInt("size", 90);
+            var answer = await settings.SaveAsync();
+            Assert.AreEqual(SaveStatus.Conflict, answer.Status);
+            Assert.IsFalse(settings.Keep(answer));
+            Assert.AreEqual(SaveStatus.Conflict, (await settings.SaveAsync()).Status, "Still not decided");
+            Assert.AreEqual("ja", (await Open()).GetString("language", ""));
+
+            Assert.IsTrue(settings.Take(answer));
+            settings.SetInt("size", 90);
+            Assert.AreEqual(SaveStatus.Done, (await settings.SaveAsync()).Status);
+            var stored = await Open();
+            Assert.AreEqual((90, "ja"), (stored.GetInt("size", 1), stored.GetString("language", "")));
+        }
+
+        [Test]
+        public async Task OnceStoredTheValuesHereAreSeen()
+        {
+            server.IsOffline = true;
+            var settings = await Open();
+            server.IsOffline = false;
+            settings.SetInt("size", 80);
+            Assert.AreEqual(SaveStatus.Done, (await settings.SaveAsync()).Status, "There was nothing");
+            var elsewhere = await Open();
+            elsewhere.SetInt("size", 130);
+            await elsewhere.SaveAsync();
+            settings.SetInt("size", 90);
+            Assert.IsTrue(settings.Keep(await settings.SaveAsync()));
+            Assert.AreEqual(SaveStatus.Done, (await settings.SaveAsync()).Status);
+        }
+
+        // Two buttons pressed in a row, each doing what the README shows.
+        [Test]
+        public async Task TakingTheSameAnswerTwiceDoesNotUndoWhatWasSetInBetween()
+        {
+            var (settings, answer) = await RunIntoAConflict();
+            Assert.IsTrue(settings.Take(answer));
+            settings.SetInt("size", 90);
+            Assert.IsTrue(settings.Take(answer));
+            settings.SetInt("volume", 4);
+            Assert.AreEqual(SaveStatus.Done, (await settings.SaveAsync()).Status);
+            var stored = await Open();
+            Assert.AreEqual((90, 4, 7), (stored.GetInt("size", 1), stored.GetInt("volume", 1), stored.GetInt("elsewhere", 1)));
+        }
+
+        [Test]
+        public async Task OfTwoSavesUnderWayTheSecondOnesAnswerUndoesNothing()
+        {
+            var settings = await Open();
+            settings.SetInt("size", 80);
+            await settings.SaveAsync();
+            var elsewhere = await Open();
+            elsewhere.SetInt("size", 130);
+            await elsewhere.SaveAsync();
+
+            server.HoldNext();
+            settings.SetInt("size", 90);
+            var first = settings.SaveAsync();
+            settings.SetInt("volume", 4);
+            var second = settings.SaveAsync();
+            server.Release();
+            Assert.IsTrue(settings.Take(await first));
+            settings.SetInt("size", 90);
+            Assert.IsTrue(settings.Take(await second));
+            settings.SetInt("volume", 4);
+            Assert.AreEqual(SaveStatus.Done, (await settings.SaveAsync()).Status);
+            Assert.AreEqual((90, 4), (settings.GetInt("size", 1), settings.GetInt("volume", 1)));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task AnAnswerFromBeforeALoadOrAKeepIsOld(bool load)
+        {
+            var (settings, answer) = await RunIntoAConflict();
+            if (load)
+            {
+                await settings.LoadAsync();
+            }
+            else
+            {
+                Assert.IsTrue(settings.Keep(answer));
+            }
+
+            settings.SetInt("size", 95);
+            Assert.IsTrue(settings.Take(answer));
+            Assert.AreEqual(95, settings.GetInt("size", 1));
+            Assert.AreEqual(SaveStatus.Done, (await settings.SaveAsync()).Status);
+            Assert.AreEqual(95, (await Open()).GetInt("size", 1));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task AConflictThatBringsNothingIsAskedAboutAgain(bool take)
+        {
+            var deaf = new Deaf(server);
+            var settings = await Settings.OpenAsync(new Saves(deaf), "settings");
+            settings.SetInt("size", 80);
+            await settings.SaveAsync();
+            var elsewhere = await Open();
+            elsewhere.SetInt("size", 130);
+            await elsewhere.SaveAsync();
+
+            deaf.FailReads = true;
+            settings.SetInt("size", 90);
+            var answer = await settings.SaveAsync();
+            Assert.AreEqual(SaveStatus.Conflict, answer.Status);
+            Assert.IsFalse(take ? settings.Take(answer) : settings.Keep(answer));
+            Assert.AreEqual(90, settings.GetInt("size", 1));
+            deaf.FailReads = false;
+            answer = await settings.SaveAsync();
+            Assert.AreEqual(SaveStatus.Conflict, answer.Status);
+            Assert.IsTrue(settings.Take(answer));
+            Assert.AreEqual(130, settings.GetInt("size", 1));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task ChangingAnAnswerChangesNoSetting(bool load)
+        {
+            var settings = await Open();
+            settings.SetInt("size", 80);
+            var answer = await settings.SaveAsync();
+            if (load)
+            {
+                answer = await settings.LoadAsync();
+            }
+
+            Assert.IsTrue(answer.TryGetCurrent(out var stored));
+            stored.Value.Entries[0].Text = "1";
+            stored.Value.Entries.Clear();
+            Assert.AreEqual(80, settings.GetInt("size", 7));
+        }
+
+        [Test]
+        public async Task ASecondConflictCanBeTakenLikeTheFirst()
+        {
+            var (settings, first) = await RunIntoAConflict();
+            settings.Take(first);
+            var elsewhere = await Open();
+            elsewhere.SetInt("size", 60);
+            await elsewhere.SaveAsync();
+            settings.SetInt("size", 90);
+            var second = await settings.SaveAsync();
+            Assert.AreEqual(SaveStatus.Conflict, second.Status);
+            Assert.IsTrue(settings.Take(second));
+            Assert.AreEqual(60, settings.GetInt("size", 1));
         }
 
         [Test]
@@ -262,9 +441,58 @@ namespace Shared.Persistence.Tests
             }
         }
 
+        private async Task<(Settings Settings, SaveAnswer<SettingsSave> Answer)> RunIntoAConflict()
+        {
+            var settings = await Open();
+            settings.SetInt("size", 80);
+            await settings.SaveAsync();
+            var elsewhere = await Open();
+            elsewhere.SetInt("size", 130);
+            elsewhere.SetInt("elsewhere", 7);
+            await elsewhere.SaveAsync();
+            settings.SetInt("size", 90);
+            var answer = await settings.SaveAsync();
+            Assert.AreEqual(SaveStatus.Conflict, answer.Status);
+            return (settings, answer);
+        }
+
         private Task<Settings> Open()
         {
             return Settings.OpenAsync(new Saves(server), "settings", old);
+        }
+
+        private sealed class Deaf : ISaveBackend
+        {
+            private readonly ISaveBackend real;
+
+            internal bool FailReads;
+
+            public BackendTraits Traits => real.Traits;
+
+            internal Deaf(ISaveBackend real)
+            {
+                this.real = real;
+            }
+
+            public Task<BackendAnswer> ReadAsync(string name, bool older)
+            {
+                return FailReads ? Task.FromResult(new BackendAnswer(SaveStatus.Failed)) : real.ReadAsync(name, older);
+            }
+
+            public Task<BackendAnswer> WriteAsync(string name, byte[] bytes, string expected)
+            {
+                return real.WriteAsync(name, bytes, expected);
+            }
+
+            public Task<BackendAnswer> DeleteAsync(string name, string expected)
+            {
+                return real.DeleteAsync(name, expected);
+            }
+
+            public Task<SaveList> ListAsync(string prefix)
+            {
+                return real.ListAsync(prefix);
+            }
         }
 
         private sealed class OldStore : ISettingsReader

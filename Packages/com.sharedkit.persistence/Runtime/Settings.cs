@@ -8,10 +8,10 @@ using System.Threading.Tasks;
 namespace Shared.Persistence
 {
     /// <summary>
-    /// <see cref="ISettings"/> as one document of whichever <see cref="ISaves"/> the game hands over. Loaded once, then
-    /// read from memory. For the main thread.
+    /// <see cref="ISettingsDocument"/> over whichever <see cref="ISaves"/> the game hands over. Loaded once, then read from
+    /// memory; what only an earlier build has is asked for there each time. For the main thread.
     /// </summary>
-    public sealed class Settings : ISettings
+    public sealed class Settings : ISettingsDocument
     {
         private const string Int = "int";
         private const string Float = "float";
@@ -22,11 +22,12 @@ namespace Shared.Persistence
         private readonly ISettingsReader old;
         private Dictionary<string, SettingsEntry> values = new(StringComparer.Ordinal);
 
-        /// <summary>
-        /// What opening them was answered with. Unless it is <see cref="SaveStatus.Done"/> or
-        /// <see cref="SaveStatus.Missing"/>, the settings are not known: every one gives its older value or its fallback.
-        /// Playing on like that is up to the game.
-        /// </summary>
+        // Whether the values here began with what was stored, and so may take its place.
+        private bool seen;
+
+        // Those whose answer the game may still go on from. Once it has gone on from one, all that were there are old.
+        private readonly List<Task<SaveAnswer<SettingsSave>>> open = new();
+
         public SaveAnswer<SettingsSave> Opened { get; private set; }
 
         private Settings(ISaveDocument<SettingsSave> document, ISettingsReader old)
@@ -57,10 +58,6 @@ namespace Shared.Persistence
             return settings;
         }
 
-        /// <summary>
-        /// Loads them again. What is stored takes the place of all values, those set since and not saved too. Any answer
-        /// but <see cref="SaveStatus.Done"/> and <see cref="SaveStatus.Missing"/> changes nothing.
-        /// </summary>
         public async Task<SaveAnswer<SettingsSave>> LoadAsync(CancellationToken ct = default)
         {
             var answer = await document.LoadAsync(ct);
@@ -68,31 +65,34 @@ namespace Shared.Persistence
             {
                 Use(answer);
             }
+            else
+            {
+                open.Add(Task.FromResult(answer));
+            }
 
             return answer;
         }
 
         public Task<SaveAnswer<SettingsSave>> SaveAsync(CancellationToken ct = default)
         {
-            var entries = values.Values.OrderBy(entry => entry.Key, StringComparer.Ordinal).ToList();
-            return document.SaveAsync(new SettingsSave { Entries = entries }, ct);
+            var entries = values.Values.OrderBy(entry => entry.Key, StringComparer.Ordinal).Select(Copy).ToList();
+            LookThroughAnswers();
+            var saving = document.SaveAsync(new SettingsSave { Entries = entries }, ct);
+            open.Add(saving);
+            return saving;
         }
 
-        /// <summary>
-        /// Goes on with the state an answer brought: the one stored after <see cref="SaveStatus.Conflict"/> or
-        /// <see cref="SaveStatus.Refused"/>, the one before after <see cref="SaveStatus.Unreadable"/>. False if it brought
-        /// none.
-        /// </summary>
         public bool Take(SaveAnswer<SettingsSave> answer)
         {
-            if (answer == null)
+            if (!HasState(answer ?? throw new ArgumentNullException(nameof(answer))))
             {
-                throw new ArgumentNullException(nameof(answer));
+                AskAgain(answer);
+                return false;
             }
 
-            if (!answer.NothingStored && !answer.TryGetCurrent(out _))
+            if (!IsOpen(answer))
             {
-                return false;
+                return true;
             }
 
             Use(answer);
@@ -104,18 +104,39 @@ namespace Shared.Persistence
             return true;
         }
 
-        /// <summary>
-        /// Goes on with the values here: the next save may replace the state the answer brought. Throws for one that is
-        /// unreadable or of a newer version, which has to be set aside.
-        /// </summary>
-        public void Keep(SaveAnswer<SettingsSave> answer)
+        public bool Keep(SaveAnswer<SettingsSave> answer)
         {
-            document.Rebase(answer);
+            if (answer == null)
+            {
+                throw new ArgumentNullException(nameof(answer));
+            }
+
+            if (answer.Status == SaveStatus.Unreadable || answer.Status == SaveStatus.NewerVersion)
+            {
+                throw new ArgumentException("It has to be set aside.", nameof(answer));
+            }
+
+            if (!HasState(answer))
+            {
+                AskAgain(answer);
+                return false;
+            }
+
+            LookThroughAnswers();
+            if (!seen)
+            {
+                return false;
+            }
+
+            if (IsOpen(answer))
+            {
+                document.Rebase(answer);
+                CloseAnswered();
+            }
+
+            return true;
         }
 
-        /// <summary>
-        /// Moves an unreadable document away, as <see cref="ISaveDocument{T}.SetAsideAsync"/> does. The values here stay.
-        /// </summary>
         public Task<SaveAnswer<SettingsSave>> SetAsideAsync(CancellationToken ct = default)
         {
             return document.SetAsideAsync(ct);
@@ -185,7 +206,6 @@ namespace Shared.Persistence
             }
         }
 
-        // The entries are never changed, only replaced: one that is being saved may be read on another thread.
         private void Set(string key, string kind, string text)
         {
             values[Name(key)] = new SettingsEntry { Key = key, Kind = kind, Text = text };
@@ -199,8 +219,64 @@ namespace Shared.Persistence
         private void Use(SaveAnswer<SettingsSave> answer)
         {
             values = answer.TryGetCurrent(out var stored)
-                ? stored.Value.Entries.ToDictionary(entry => entry.Key, StringComparer.Ordinal)
+                ? stored.Value.Entries.Select(Copy).ToDictionary(entry => entry.Key, StringComparer.Ordinal)
                 : new Dictionary<string, SettingsEntry>(StringComparer.Ordinal);
+            seen = true;
+            CloseAnswered();
+        }
+
+        // A save still under way may yet bring something new.
+        private void CloseAnswered()
+        {
+            open.RemoveAll(asked => asked.IsCompleted);
+        }
+
+        // The game gets to see a document's entries, in an answer, and could change them.
+        private static SettingsEntry Copy(SettingsEntry entry)
+        {
+            return new SettingsEntry { Key = entry.Key, Kind = entry.Kind, Text = entry.Text };
+        }
+
+        private static bool HasState(SaveAnswer<SettingsSave> answer)
+        {
+            return answer.NothingStored || answer.TryGetCurrent(out _);
+        }
+
+        // Without this every later save would get the same answer, which doesn't help the game.
+        private void AskAgain(SaveAnswer<SettingsSave> answer)
+        {
+            if (answer.Status == SaveStatus.Conflict || answer.Status == SaveStatus.Refused)
+            {
+                document.Rebase(answer);
+            }
+        }
+
+        private bool IsOpen(SaveAnswer<SettingsSave> answer)
+        {
+            LookThroughAnswers();
+            return open.Any(asked => asked.IsCompleted && asked.Result == answer);
+        }
+
+        // Looked at only when asked: a continuation of its own might not run any more when the app goes away.
+        private void LookThroughAnswers()
+        {
+            var known = new HashSet<SaveAnswer<SettingsSave>>();
+            open.RemoveAll(asked =>
+            {
+                if (!asked.IsCompleted)
+                {
+                    return false;
+                }
+
+                if (!asked.IsCompletedSuccessfully)
+                {
+                    return true;
+                }
+
+                var answer = asked.Result;
+                seen |= answer.Status == SaveStatus.Done;
+                return answer.Status == SaveStatus.Done || !HasState(answer) || !known.Add(answer);
+            });
         }
 
         private static string Name(string key)
