@@ -32,7 +32,7 @@ what happened, and the game decides what to do about it.**
 - **Threads.** Call it from the main thread. A backend on the device that allows it writes ordinary saves on another, so
   hand over a document the game no longer changes. The type's `Check` and the format run there too: nothing of Unity's
   in them but `JsonUtility`.
-- **The web** has no threads and the package waits without them, but a server backend hasn't been tried in a web player.
+- **The web** has no threads and the package waits without them, but nothing of it has been tried in a web player yet.
 
 ## Settings
 
@@ -44,7 +44,7 @@ public async Task OpenSettingsAsync(ISaves saves, CancellationToken ct)
 {
     var opening = Settings.OpenAsync(saves, "settings", new PlayerPrefsKeys(), ct);
     view.ShowWaiting(!opening.IsCompleted);     // over a backend on the device they are there at once
-    settings = await opening;
+    settings = await opening;                   // an ISettingsDocument
     view.ShowWaiting(false);
     view.SetTextSize(settings.GetInt("TextSize", 100));
 }
@@ -56,7 +56,8 @@ public async Task SetTextSizeAsync(int percent)
     var answer = await settings.SaveAsync();
     if (answer.Status == SaveStatus.Conflict)
     {
-        settings.Keep(answer);                  // the game's choice: its own, or what is stored with Take(answer)
+        settings.Take(answer);                  // everything as stored, so the other settings may look different now
+        settings.SetInt("TextSize", percent);   // and once more what the player just chose
         answer = await settings.SaveAsync();
     }
 
@@ -64,8 +65,15 @@ public async Task SetTextSizeAsync(int percent)
 }
 ```
 
+- **Three interfaces.** `ISettingsReader` reads, `ISettings` also sets and saves, and `ISettingsDocument` is for the one
+  place that opens them and decides after a `Conflict`. All three can be mocked, and none says where the settings are kept.
 - **`Opened`** is the answer to the load. Unless it is `Done` or `Missing` the settings aren't known, and each gives its
   fallback; whether to play on like that is up to the game.
+- **`Take` or `Keep` after a `Conflict`.** `Take` goes on with what is stored; set again what the player just chose. `Keep`
+  goes on with the values here and replaces the whole document, so a setting changed elsewhere is lost. It refuses, with
+  `false`, if what is stored was never seen: after a start without an answer the game knows only what was set since, and
+  every other choice of the player would be gone.
+- **A slider** sets its value at every step and saves once, when it is let go.
 - **Earlier builds.** A key that the document doesn't have is looked up in the reader given to `OpenAsync`. With
   `PlayerPrefsKeys` that is the same key in PlayerPrefs, of the same kind. It is never written or deleted there, so the
   earlier build still finds its own. `Delete` holds for both.
@@ -89,8 +97,12 @@ hash tells damage from a whole save.
 
 `PlayerPrefsBackend` keeps small saves, such as settings, as one text each under a prefix of the game's. A text of more
 than 2048 characters, about 1400 bytes of save, is answered with `Failed`: that is what Unity advises for a value, and the
-constructor takes another limit. There is no older state to fall back on, and Unity doesn't say whether the device took
+constructor takes another limit. That is enough for about 20 settings; for more, raise it or take files. A damaged save
+that is set aside may be longer. There is no older state to fall back on, and Unity doesn't say whether the device took
 the value, so for a game's progress take files.
+
+**Two running copies of a game** can overwrite each other's PlayerPrefs unseen, on every system: each reads them once at
+its start and Unity has no lock for them. The `Conflict` between two copies is only told by files.
 
 ## Assemblies
 
@@ -278,7 +290,10 @@ public async Task ARefusedPurchaseIsTakenBack()
 PlayerPrefs and `Application.persistentDataPath` belong to whoever sits at the machine, and every editor of a project
 shares them. While Unity runs tests, both are refused: `FileBackend` in that folder, `PlayerPrefsBackend` and
 `PlayerPrefsKeys` throw and log an error, so the test fails. Nothing has to be switched on. Give a test a `MemoryBackend`,
-a `FakeBackend` or a folder of its own.
+a `FakeBackend` or a folder of its own. In Play Mode they are refused before the game's own start, its
+`RuntimeInitializeOnLoadMethod` code too.
+
+What runs before the tests in Edit Mode isn't guarded: `IPrebuildSetup`, `TestCaseSource` and static constructors of tests.
 
 Code of the game's own that touches PlayerPrefs or that folder joins in with `RealStore.Check("PlayerPrefs")` or
 `RealStore.CheckFolder(folder)` before it does. Tests run in a player are not guarded: that player has its own saves.
@@ -317,3 +332,7 @@ document's classes, each class inside them and each old version, in a `link.xml`
 ```
 
 Check it once in a player built with the game's stripping level: save a document with every field set, load it, compare.
+
+## Unity versions
+
+Tested on 6000.6.3f1 only. `package.json` lets 6000.0 and later take it, but no earlier version has been tried.
