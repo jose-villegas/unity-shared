@@ -45,7 +45,9 @@ namespace Shared.Persistence
 
         /// <summary>
         /// Loads them again. What is stored takes the place of all values, those set since and not saved too. Any answer
-        /// but <see cref="SaveStatus.Done"/> and <see cref="SaveStatus.Missing"/> changes nothing.
+        /// but <see cref="SaveStatus.Done"/> and <see cref="SaveStatus.Missing"/> changes nothing, and neither does a load
+        /// that was cancelled. A save asked for meanwhile waits, and gets <see cref="SaveStatus.Conflict"/> if the load took
+        /// the place of what it was to store. <see cref="ISaves.FlushAsync"/> doesn't know of it while it waits.
         /// </summary>
         Task<SaveAnswer<SettingsSave>> LoadAsync(CancellationToken ct = default);
 
@@ -68,7 +70,7 @@ namespace Shared.Persistence
         /// <returns>
         /// False, and what is stored stays, if it was never seen, as after <see cref="Opened"/> said
         /// <see cref="SaveStatus.Offline"/>: the values here are then only those set since. <see cref="Take"/> the answer
-        /// and set those again. False as well if the answer brought no state.
+        /// and set those again. The same if a load has taken their place already, and if the answer brought no state.
         /// </returns>
         bool Keep(SaveAnswer<SettingsSave> answer);
 

@@ -11,7 +11,8 @@ namespace Shared.Persistence
     {
         /// <summary>
         /// Reads what is stored. An <see cref="SaveStatus.Unreadable"/> one brings the state before it, if the backend
-        /// has one that can be read; if there is one and it can't, the detail says so.
+        /// has one that can be read; if there is one and it can't, the detail says so. What it brings counts as seen once
+        /// a caller gets the answer. A load that was cancelled changes nothing.
         /// </summary>
         Task<SaveAnswer<T>> LoadAsync(CancellationToken ct = default);
 
@@ -21,7 +22,8 @@ namespace Shared.Persistence
         /// <para>
         /// While one save is under way only the newest of the later ones waits; it answers for those it replaced. After
         /// <see cref="SaveStatus.Refused"/> or <see cref="SaveStatus.Conflict"/> every save gets that same answer until
-        /// the game says that it has seen it, with <see cref="Rebase(SaveAnswer{T})"/> or a load.
+        /// the game says that it has seen it, with <see cref="Rebase(SaveAnswer{T})"/> or a load. A save asked for before
+        /// a load has answered gets <see cref="SaveStatus.Conflict"/> if that brings another state than the known one.
         /// </para>
         /// </summary>
         /// <param name="whole">Belongs to the document from here on: hand over a copy the game no longer changes.</param>

@@ -15,6 +15,7 @@ namespace Shared.Persistence
 
         private readonly TaskCompletionSource<T> answer = new(Apart);
         private readonly List<(TaskCompletionSource<T> Answer, CancellationTokenRegistration GivingUp)> callers = new();
+        private bool someoneStays;
 
         internal Task<T> Task => answer.Task;
 
@@ -23,6 +24,7 @@ namespace Shared.Persistence
         {
             if (!ct.CanBeCanceled)
             {
+                someoneStays = true;
                 return answer.Task;
             }
 
@@ -31,14 +33,18 @@ namespace Shared.Persistence
             return caller.Task;
         }
 
-        internal void Finish(T result)
+        /// <summary>False if every caller had stopped waiting.</summary>
+        internal bool Finish(T result)
         {
+            var isHeard = someoneStays;
             answer.SetResult(result);
             foreach (var caller in callers)
             {
-                caller.Answer.TrySetResult(result);
+                isHeard |= caller.Answer.TrySetResult(result);
                 caller.GivingUp.Dispose();
             }
+
+            return isHeard;
         }
     }
 }

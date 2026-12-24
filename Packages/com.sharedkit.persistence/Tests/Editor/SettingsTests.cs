@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Shared.Persistence.Testing;
@@ -234,6 +235,128 @@ namespace Shared.Persistence.Tests
             Assert.AreEqual(SaveStatus.Done, (await settings.SaveAsync()).Status);
         }
 
+        // The player changes something while the settings are still on their way.
+        [Test]
+        public async Task ASaveDuringALoadDoesNotReplaceWhatTheLoadBrings()
+        {
+            await StoreSizeAndLanguage();
+            var settings = await OpenOffline();
+            server.HoldNext();
+            var loading = settings.LoadAsync();
+            settings.SetInt("size", 90);
+            var saving = settings.SaveAsync();
+            Assert.IsFalse(saving.IsCompleted);
+            server.Release();
+            Assert.AreEqual(SaveStatus.Done, (await loading).Status);
+            var answer = await saving;
+            Assert.AreEqual(SaveStatus.Conflict, answer.Status);
+            Assert.AreEqual("ja", settings.GetString("language", ""));
+            Assert.IsFalse(settings.Keep(answer), "What was set is gone, as after every load");
+            await AssertSavedWithTheLanguage(settings, answer);
+        }
+
+        [Test]
+        public async Task ALoadGivenUpCountsAsNotSeen()
+        {
+            await StoreSizeAndLanguage();
+            var settings = await OpenOffline();
+            using var limit = new CancellationTokenSource();
+            server.HoldNext();
+            var loading = settings.LoadAsync(limit.Token);
+            settings.SetInt("size", 90);
+            var saving = settings.SaveAsync();
+            limit.Cancel();
+            await AssertCancelled(loading);
+            server.Release();
+            var answer = await saving;
+            Assert.AreEqual(SaveStatus.Conflict, answer.Status);
+            Assert.IsFalse(settings.Keep(answer));
+            await AssertSavedWithTheLanguage(settings, answer);
+        }
+
+        [Test]
+        public async Task ALaterLoadGivenUpHidesNoChangeFromElsewhere()
+        {
+            await StoreSizeAndLanguage();
+            var settings = await Open();
+            var elsewhere = await Open();
+            elsewhere.SetInt("volume", 3);
+            await elsewhere.SaveAsync();
+
+            using var limit = new CancellationTokenSource();
+            server.HoldNext();
+            var loading = settings.LoadAsync(limit.Token);
+            limit.Cancel();
+            await AssertCancelled(loading);
+            server.Release();
+            settings.SetInt("size", 90);
+            var answer = await settings.SaveAsync();
+            Assert.AreEqual(SaveStatus.Conflict, answer.Status);
+            Assert.AreEqual(3, (await Open()).GetInt("volume", 1));
+            await AssertSavedWithTheLanguage(settings, answer);
+            Assert.AreEqual(3, (await Open()).GetInt("volume", 1));
+        }
+
+        [Test]
+        public async Task ASaveDuringALoadThatFailsIsMadeAfterIt()
+        {
+            var settings = await Open();
+            server.HoldNext();
+            var loading = settings.LoadAsync();
+            settings.SetInt("size", 90);
+            var saving = settings.SaveAsync();
+            using var giveUp = new CancellationTokenSource();
+            var givenUp = settings.SaveAsync(giveUp.Token);
+            giveUp.Cancel();
+            await AssertCancelled(givenUp);
+            server.IsOffline = true;
+            server.Release();
+            Assert.AreEqual(SaveStatus.NoAnswer, (await loading).Status);
+            Assert.AreEqual(SaveStatus.Offline, (await saving).Status);
+            server.IsOffline = false;
+            Assert.AreEqual(SaveStatus.Done, (await settings.SaveAsync()).Status);
+            Assert.AreEqual(90, (await Open()).GetInt("size", 1));
+        }
+
+        [Test]
+        public async Task ASaveCancelledBeforeItWasAskedForDuringALoadIsNotMade()
+        {
+            var settings = await Open();
+            server.HoldNext();
+            using var limit = new CancellationTokenSource();
+            var loading = settings.LoadAsync(limit.Token);
+            settings.SetInt("size", 90);
+            using var gone = new CancellationTokenSource();
+            gone.Cancel();
+            await AssertCancelled(settings.SaveAsync(gone.Token));
+            limit.Cancel();
+            await AssertCancelled(loading);
+            server.Release();
+            await settings.LoadAsync();
+            Assert.AreEqual(0, server.Writes);
+            Assert.AreEqual(SaveStatus.Missing, (await Open()).Opened.Status);
+        }
+
+        // Both waited for the same answer, and the second hasn't come through when the game goes on from the first.
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task TheSameAnswerComingLaterUndoesNothing(bool take)
+        {
+            var document = new Scripted();
+            var settings = await Settings.OpenAsync(document, "settings");
+            settings.SetInt("size", 90);
+            var first = settings.SaveAsync();
+            var second = settings.SaveAsync();
+            var stored = new SettingsSave { Entries = { new SettingsEntry { Key = "size", Kind = "int", Text = "130" } } };
+            var answer = new SaveAnswer<SettingsSave>(SaveStatus.Conflict, new Saved<SettingsSave>(stored, "2"));
+            document.Saves[0].SetResult(answer);
+            Assert.IsTrue(take ? settings.Take(await first) : settings.Keep(await first));
+            settings.SetInt("size", 95);
+            document.Saves[1].SetResult(answer);
+            Assert.IsTrue(settings.Take(await second));
+            Assert.AreEqual(95, settings.GetInt("size", 1));
+        }
+
         // Two buttons pressed in a row, each doing what the README shows.
         [Test]
         public async Task TakingTheSameAnswerTwiceDoesNotUndoWhatWasSetInBetween()
@@ -441,6 +564,47 @@ namespace Shared.Persistence.Tests
             }
         }
 
+        private async Task StoreSizeAndLanguage()
+        {
+            var settings = await Open();
+            settings.SetInt("size", 80);
+            settings.SetString("language", "ja");
+            await settings.SaveAsync();
+        }
+
+        private async Task<Settings> OpenOffline()
+        {
+            server.IsOffline = true;
+            var settings = await Open();
+            server.IsOffline = false;
+            Assert.AreEqual(SaveStatus.Offline, settings.Opened.Status);
+            return settings;
+        }
+
+        private async Task AssertSavedWithTheLanguage(Settings settings, SaveAnswer<SettingsSave> conflict)
+        {
+            Assert.AreEqual("ja", (await Open()).GetString("language", ""), "Still stored");
+            Assert.IsTrue(settings.Take(conflict));
+            settings.SetInt("size", 90);
+            Assert.AreEqual(SaveStatus.Done, (await settings.SaveAsync()).Status);
+            var stored = await Open();
+            Assert.AreEqual((90, "ja"), (stored.GetInt("size", 1), stored.GetString("language", "")));
+        }
+
+        private static async Task AssertCancelled(Task task)
+        {
+            try
+            {
+                await task;
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            Assert.Fail("Not cancelled");
+        }
+
         private async Task<(Settings Settings, SaveAnswer<SettingsSave> Answer)> RunIntoAConflict()
         {
             var settings = await Open();
@@ -459,6 +623,56 @@ namespace Shared.Persistence.Tests
         private Task<Settings> Open()
         {
             return Settings.OpenAsync(new Saves(server), "settings", old);
+        }
+
+        /// <summary>Nothing stored, and saves answered when the test says so.</summary>
+        private sealed class Scripted : ISaves, ISaveDocument<SettingsSave>
+        {
+            internal readonly List<TaskCompletionSource<SaveAnswer<SettingsSave>>> Saves = new();
+
+            public ISaveDocument<T> Open<T>(SaveType<T> type) where T : class
+            {
+                return (ISaveDocument<T>)(object)this;
+            }
+
+            public Task<SaveAnswer<SettingsSave>> LoadAsync(CancellationToken ct = default)
+            {
+                return Task.FromResult(new SaveAnswer<SettingsSave>(SaveStatus.Missing, nothingStored: true));
+            }
+
+            public Task<SaveAnswer<SettingsSave>> SaveAsync(SettingsSave whole, CancellationToken ct = default)
+            {
+                Saves.Add(new TaskCompletionSource<SaveAnswer<SettingsSave>>());
+                return Saves[Saves.Count - 1].Task;
+            }
+
+            public void Rebase(SaveAnswer<SettingsSave> seen)
+            {
+            }
+
+            public void Rebase(Saved<SettingsSave> seen)
+            {
+            }
+
+            public Task<SaveAnswer<SettingsSave>> DeleteAsync(CancellationToken ct = default)
+            {
+                throw new NotSupportedException();
+            }
+
+            public Task<SaveAnswer<SettingsSave>> SetAsideAsync(CancellationToken ct = default)
+            {
+                throw new NotSupportedException();
+            }
+
+            public Task<SaveList> ListAsync(string prefix, CancellationToken ct = default)
+            {
+                throw new NotSupportedException();
+            }
+
+            public Task FlushAsync()
+            {
+                return Task.CompletedTask;
+            }
         }
 
         private sealed class Deaf : ISaveBackend

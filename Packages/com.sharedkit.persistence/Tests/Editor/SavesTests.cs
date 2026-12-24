@@ -348,6 +348,85 @@ namespace Shared.Persistence.Tests
             Assert.AreEqual(SaveStatus.Done, (await purse.DeleteAsync()).Status);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task ALoadNobodyWaitedForCountsAsNotSeen(bool saveMeanwhile)
+        {
+            await LoadedThenChangedElsewhere();
+            using var limit = new CancellationTokenSource();
+            server.HoldNext();
+            var load = purse.LoadAsync(limit.Token);
+            var save = saveMeanwhile ? purse.SaveAsync(new Purse { Cash = 5 }) : null;
+            limit.Cancel();
+            await AssertCancelled(load);
+            server.Release();
+            var answer = await (save ?? purse.SaveAsync(new Purse { Cash = 5 }));
+            Assert.AreEqual(SaveStatus.Conflict, answer.Status);
+            Assert.AreEqual(2, await Stored());
+            purse.Rebase(answer);
+            Assert.AreEqual(SaveStatus.Done, (await purse.SaveAsync(new Purse { Cash = 5 })).Status);
+        }
+
+        [Test]
+        public async Task ASaveAskedForDuringALoadHasNotSeenWhatItBrings()
+        {
+            await LoadedThenChangedElsewhere();
+            server.HoldNext();
+            var load = purse.LoadAsync();
+            var save = purse.SaveAsync(new Purse { Cash = 5 });
+            server.Release();
+            Assert.AreEqual(2, Current(await load));
+            var answer = await save;
+            Assert.AreEqual(SaveStatus.Conflict, answer.Status);
+            Assert.AreEqual(2, Current(answer));
+            Assert.AreEqual(SaveStatus.Done, (await purse.SaveAsync(new Purse { Cash = 3 })).Status, "The game has the load's answer");
+        }
+
+        // What is stored is as known, but the save is one the game made before it could take the refused one back.
+        [Test]
+        public async Task ASaveAskedForDuringALoadAfterARefusalIsNotSent()
+        {
+            await purse.SaveAsync(new Purse { Cash = 1 });
+            server.RefuseNext();
+            Assert.AreEqual(SaveStatus.Refused, (await purse.SaveAsync(new Purse { Cash = 5 })).Status);
+            server.HoldNext();
+            var load = purse.LoadAsync();
+            var save = purse.SaveAsync(new Purse { Cash = 6 });
+            server.Release();
+            Assert.AreEqual(1, Current(await load));
+            Assert.AreEqual(SaveStatus.Conflict, (await save).Status);
+            Assert.AreEqual(1, await Stored());
+        }
+
+        [Test]
+        public async Task ALoadThatBringsNothingNewIsInNoSavesWay()
+        {
+            await purse.SaveAsync(new Purse { Cash = 1 });
+            server.HoldNext();
+            var load = purse.LoadAsync();
+            var save = purse.SaveAsync(new Purse { Cash = 5 });
+            server.Release();
+            Assert.AreEqual(1, Current(await load));
+            Assert.AreEqual(SaveStatus.Done, (await save).Status);
+
+            server.LoseNextAnswer();
+            Assert.AreEqual(SaveStatus.NoAnswer, (await purse.SaveAsync(new Purse { Cash = 6 })).Status);
+            server.HoldNext();
+            load = purse.LoadAsync();
+            save = purse.SaveAsync(new Purse { Cash = 7 });
+            server.Release();
+            Assert.AreEqual(6, Current(await load), "The game's own");
+            Assert.AreEqual(SaveStatus.Done, (await save).Status);
+        }
+
+        private async Task LoadedThenChangedElsewhere()
+        {
+            await purse.SaveAsync(new Purse { Cash = 1 });
+            var elsewhere = Another();
+            await elsewhere.LoadAsync();
+            await elsewhere.SaveAsync(new Purse { Cash = 2 });
+        }
+
         [Test]
         public async Task CancellingEndsTheWaitNotTheSave()
         {

@@ -27,6 +27,12 @@ namespace Shared.Persistence
 
         // Those whose answer the game may still go on from. Once it has gone on from one, all that were there are old.
         private readonly List<Task<SaveAnswer<SettingsSave>>> open = new();
+        private SaveAnswer<SettingsSave> settled;
+
+        // Saves asked for during a load wait for it here, all for one answer.
+        private int loads;
+        private Pending<SaveAnswer<SettingsSave>> heldBack;
+        private SaveAnswer<SettingsSave> overtaken;
 
         public SaveAnswer<SettingsSave> Opened { get; private set; }
 
@@ -60,20 +66,60 @@ namespace Shared.Persistence
 
         public async Task<SaveAnswer<SettingsSave>> LoadAsync(CancellationToken ct = default)
         {
-            var answer = await document.LoadAsync(ct);
-            if (answer.Status == SaveStatus.Done || answer.Status == SaveStatus.Missing)
+            loads++;
+            try
             {
-                Use(answer);
-            }
-            else
-            {
-                open.Add(Task.FromResult(answer));
-            }
+                var answer = await document.LoadAsync(ct);
+                if (answer.Status == SaveStatus.Done || answer.Status == SaveStatus.Missing)
+                {
+                    Use(answer);
+                    if (heldBack != null)
+                    {
+                        answer.TryGetCurrent(out var current);
+                        overtaken = new SaveAnswer<SettingsSave>(SaveStatus.Conflict, current, current == null,
+                            "A load took the place of what was to be saved.");
+                        heldBack.Finish(overtaken);
+                        heldBack = null;
+                    }
+                }
+                else
+                {
+                    open.Add(Task.FromResult(answer));
+                }
 
-            return answer;
+                return answer;
+            }
+            finally
+            {
+                loads--;
+                if (loads == 0 && heldBack != null)
+                {
+                    _ = SaveHeldBackAsync();
+                }
+            }
         }
 
         public Task<SaveAnswer<SettingsSave>> SaveAsync(CancellationToken ct = default)
+        {
+            // One that is cancelled already isn't asked for at all.
+            if (loads == 0 || ct.IsCancellationRequested)
+            {
+                return SaveNowAsync(ct);
+            }
+
+            heldBack ??= new Pending<SaveAnswer<SettingsSave>>();
+            return heldBack.Wait(ct);
+        }
+
+        // The load brought nothing, or nobody waited for it.
+        private async Task SaveHeldBackAsync()
+        {
+            var held = heldBack;
+            heldBack = null;
+            held.Finish(await SaveNowAsync(default));
+        }
+
+        private Task<SaveAnswer<SettingsSave>> SaveNowAsync(CancellationToken ct)
         {
             var entries = values.Values.OrderBy(entry => entry.Key, StringComparer.Ordinal).Select(Copy).ToList();
             LookThroughAnswers();
@@ -96,6 +142,7 @@ namespace Shared.Persistence
             }
 
             Use(answer);
+            settled = answer;
             if (answer.Status != SaveStatus.Unreadable)
             {
                 document.Rebase(answer);
@@ -123,7 +170,7 @@ namespace Shared.Persistence
             }
 
             LookThroughAnswers();
-            if (!seen)
+            if (!seen || answer == overtaken)
             {
                 return false;
             }
@@ -131,6 +178,7 @@ namespace Shared.Persistence
             if (IsOpen(answer))
             {
                 document.Rebase(answer);
+                settled = answer;
                 CloseAnswered();
             }
 
@@ -225,7 +273,7 @@ namespace Shared.Persistence
             CloseAnswered();
         }
 
-        // A save still under way may yet bring something new.
+        // A save still under way may yet bring something new, or the answer just settled once more.
         private void CloseAnswered()
         {
             open.RemoveAll(asked => asked.IsCompleted);
@@ -275,7 +323,8 @@ namespace Shared.Persistence
 
                 var answer = asked.Result;
                 seen |= answer.Status == SaveStatus.Done;
-                return answer.Status == SaveStatus.Done || !HasState(answer) || !known.Add(answer);
+                return answer.Status == SaveStatus.Done || !HasState(answer) || answer == settled
+                    || !known.Add(answer);
             });
         }
 

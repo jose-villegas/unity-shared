@@ -13,7 +13,6 @@ namespace Shared.Persistence
     /// </summary>
     internal sealed class SaveDocument<T> : OpenDocument, ISaveDocument<T> where T : class
     {
-
         private readonly ISaveBackend backend;
         private readonly ISaveFormat format;
         private readonly SaveType<T> type;
@@ -183,7 +182,7 @@ namespace Shared.Persistence
                 while (TryTakeNext(out var request))
                 {
                     // Complete already: BackendCall sees to it.
-                    request.Answer.Finish(RunAsync(request).GetAwaiter().GetResult());
+                    Finish(request, RunAsync(request).GetAwaiter().GetResult());
                 }
             }
         }
@@ -202,7 +201,40 @@ namespace Shared.Persistence
 
             while (TryTakeNext(out var request))
             {
-                request.Answer.Finish(await RunAsync(request));
+                Finish(request, await RunAsync(request));
+            }
+        }
+
+        // What a load brings counts as seen once a caller has it, not when it arrives. A save asked for before that knew
+        // nothing of it.
+        private void Finish(Request request, SaveAnswer<T> answer)
+        {
+            var isLoaded = request.Kind == Kind.Load
+                && (answer.Status == SaveStatus.Done || answer.Status == SaveStatus.Missing);
+            var unaware = isLoaded ? WaitingSaves() : null;
+            if (!request.Answer.Finish(answer) || !isLoaded)
+            {
+                return;
+            }
+
+            var revision = answer.TryGetCurrent(out var current) ? current.Revision : null;
+            if (unseen != null || (revision != basis && !request.BroughtOwn))
+            {
+                foreach (var save in unaware)
+                {
+                    save.Overtaken = new SaveAnswer<T>(SaveStatus.Conflict, current, current == null,
+                        "A load brought another state after this save was asked for.");
+                }
+            }
+
+            Know(revision);
+        }
+
+        private List<Request> WaitingSaves()
+        {
+            lock (queueGate)
+            {
+                return waiting.Where(request => request.Kind == Kind.Save).ToList();
             }
         }
 
@@ -213,9 +245,9 @@ namespace Shared.Persistence
                 switch (request.Kind)
                 {
                     case Kind.Load:
-                        return await RunLoadAsync();
+                        return await RunLoadAsync(request);
                     case Kind.Save:
-                        return await RunSaveAsync(request.Value);
+                        return request.Overtaken ?? await RunSaveAsync(request.Value);
                     case Kind.Delete:
                         return await RunDeleteAsync();
                     case Kind.SetAside:
@@ -231,16 +263,15 @@ namespace Shared.Persistence
             }
         }
 
-        private async Task<SaveAnswer<T>> RunLoadAsync()
+        private async Task<SaveAnswer<T>> RunLoadAsync(Request request)
         {
             var read = await ReadAsync(false);
             switch (read.Status)
             {
                 case SaveStatus.Done:
-                    Know(read.State.Revision);
+                    request.BroughtOwn = read.Id != null && unanswered.Contains(read.Id);
                     return new SaveAnswer<T>(SaveStatus.Done, read.State);
                 case SaveStatus.Missing:
-                    Know(null);
                     return new SaveAnswer<T>(SaveStatus.Missing, nothingStored: true);
                 case SaveStatus.Unreadable:
                 case SaveStatus.NewerVersion:
@@ -587,6 +618,12 @@ namespace Shared.Persistence
             internal T Value;
             internal SaveAnswer<T> Seen;
             internal Saved<T> State;
+
+            /// <summary>A load found the game's own save that nobody had answered.</summary>
+            internal bool BroughtOwn;
+
+            /// <summary>The answer to a save, given without sending it.</summary>
+            internal SaveAnswer<T> Overtaken;
 
             internal Request(Kind kind)
             {
