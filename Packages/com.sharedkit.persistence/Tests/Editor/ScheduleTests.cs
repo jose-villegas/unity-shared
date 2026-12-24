@@ -138,7 +138,8 @@ namespace Shared.Persistence.Tests
                 server.AnswerOne();
                 server.LosesNext = true;
                 Finish(frames, server, saving);
-                Assert.AreEqual((SaveStatus.NoAnswer, 3), (saving.Result.Status, server.Number));
+                Assert.AreEqual(SaveStatus.NoAnswer, saving.Result.Status);
+                Assert.AreEqual(3, server.Number);
                 var deleting = document.DeleteAsync();
                 Finish(frames, server, deleting);
                 Assert.AreEqual(SaveStatus.Done, deleting.Result.Status);
