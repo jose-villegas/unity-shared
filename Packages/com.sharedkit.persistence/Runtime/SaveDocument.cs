@@ -13,7 +13,6 @@ namespace Shared.Persistence
     /// </summary>
     internal sealed class SaveDocument<T> : OpenDocument, ISaveDocument<T> where T : class
     {
-        private const string Kept = ".kept-";
 
         private readonly ISaveBackend backend;
         private readonly ISaveFormat format;
@@ -363,9 +362,9 @@ namespace Shared.Persistence
 
             var name = asideName ?? NewAsideName();
             var kept = await KeepBothAsync(name, before.Bytes, read.Bytes);
-            if (kept.Status == SaveStatus.Conflict)
+            if (kept.Status == SaveStatus.Conflict || IsKept(kept.Status))
             {
-                // What the last try left there is of another save.
+                // What the last try left there is of another save, or damaged by now.
                 name = NewAsideName();
                 kept = await KeepBothAsync(name, before.Bytes, read.Bytes);
             }

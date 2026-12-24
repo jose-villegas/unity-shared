@@ -28,7 +28,7 @@ namespace Shared.Persistence
         /// <param name="prefix">Before every key, so that no other value of the game is touched.</param>
         /// <param name="longestText">
         /// A save whose text is longer is answered with <see cref="SaveStatus.Failed"/>. The text is a third longer than
-        /// the save and has a line of its own: 2048 characters hold about 1400 bytes.
+        /// the save and has a line of its own: 2048 characters hold about 1400 bytes. One that is set aside may be longer, or it would be in the way for good.
         /// </param>
         public PlayerPrefsBackend(string prefix, int longestText = UsualLongestText)
         {
@@ -71,7 +71,7 @@ namespace Shared.Persistence
 
             var line = FileCopy.LineOf((stored?.Number ?? 0) + 1, bytes, out var revision);
             var text = Convert.ToBase64String(line.Concat(bytes).ToArray());
-            if (text.Length > longestText)
+            if (text.Length > longestText && !name.Contains(OpenDocument.Kept))
             {
                 return Answer(new BackendAnswer(SaveStatus.Failed,
                     detail: $"The save takes {text.Length} characters, and up to {longestText} are allowed."));

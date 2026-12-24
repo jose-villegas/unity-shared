@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -206,6 +207,36 @@ namespace Shared.Persistence.Tests
             var aside = await document.SetAsideAsync();
             Assert.AreEqual(SaveStatus.Done, aside.Status, aside.Detail);
             Assert.AreNotEqual(damaging.DamagedName, aside.Detail);
+        }
+
+        // Backends that keep their own check of the bytes say so when they are asked to write, too.
+        [Test]
+        public async Task ADamagedCopyInAFileIsNotInTheWayEither()
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "persistence-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var files = new FileBackend(folder);
+                await files.WriteAsync("purse", new byte[] { 1 }, null);
+                var stopping = new Stopping(files) { StopDelete = 1, How = SaveStatus.Failed };
+                var document = new Saves(stopping).Open(Third());
+                Assert.AreEqual(SaveStatus.Failed, (await document.SetAsideAsync()).Status);
+                var first = (await files.ListAsync("purse.kept-")).Names.Single();
+                var path = Directory.GetFiles(folder, "save.purse.kept-*").Single();
+                var damaged = File.ReadAllBytes(path);
+                damaged[damaged.Length - 1] ^= 4;
+                File.WriteAllBytes(path, damaged);
+
+                var aside = await document.SetAsideAsync();
+                Assert.AreEqual(SaveStatus.Done, aside.Status, aside.Detail);
+                Assert.AreNotEqual(first, aside.Detail);
+                CollectionAssert.AreEqual(new byte[] { 1 }, (await files.ReadAsync(aside.Detail, false)).Bytes);
+                CollectionAssert.AreEqual(damaged, File.ReadAllBytes(path), "Nothing is written over");
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
         }
 
         [Test]

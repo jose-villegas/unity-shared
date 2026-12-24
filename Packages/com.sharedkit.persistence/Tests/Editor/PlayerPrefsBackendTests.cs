@@ -88,6 +88,26 @@ namespace Shared.Persistence.Tests
             await AssertListed("", "fleet", aside.Detail);
         }
 
+        // What is set aside is longer than it was, as it gets a line of its own.
+        [TestCase('!')]
+        [TestCase('A')]
+        public async Task ADamagedSaveAsLongAsTheyGetCanBeSetAside(char damage)
+        {
+            await Write("fleet", new string('x', 1408), null);
+            var damaged = PlayerPrefs.GetString(prefix + "fleet").ToCharArray();
+            Assert.AreEqual(PlayerPrefsBackend.UsualLongestText, damaged.Length);
+            damaged[2000] = damaged[2000] == damage ? 'B' : damage;
+            PlayerPrefs.SetString(prefix + "fleet", new string(damaged));
+            var before = await Backend.ReadAsync("fleet", false);
+            Assert.AreEqual(SaveStatus.Unreadable, before.Status);
+
+            var document = new Saves(Backend).Open(Type);
+            var aside = await document.SetAsideAsync();
+            Assert.AreEqual(SaveStatus.Done, aside.Status, aside.Detail);
+            CollectionAssert.AreEqual(before.Bytes, (await Backend.ReadAsync(aside.Detail, false)).Bytes);
+            Assert.AreEqual(SaveStatus.Done, (await document.SaveAsync(new SavesTests.Purse { Cash = 1 })).Status);
+        }
+
         // The backend's own answer: a document asks for the state first and stops there.
         [TestCase("")]
         [TestCase("not a save")]
@@ -97,6 +117,20 @@ namespace Shared.Persistence.Tests
             Assert.AreEqual(SaveStatus.Unreadable, (await Backend.WriteAsync("fleet", Bytes("new"), null)).Status);
             Assert.AreEqual(damaged, PlayerPrefs.GetString(prefix + "fleet"));
             PlayerPrefs.DeleteKey(prefix + "fleet");
+        }
+
+        // The README says so.
+        [TestCase(20, SaveStatus.Done)]
+        [TestCase(40, SaveStatus.Failed)]
+        public async Task AboutTwentySettingsFit(int count, SaveStatus expected)
+        {
+            var settings = await Settings.OpenAsync(new Saves(Backend), "settings");
+            for (var i = 0; i < count; i++)
+            {
+                settings.SetFloat("MyGame.Volume." + i, 1f / (i + 3));
+            }
+
+            Assert.AreEqual(expected, (await settings.SaveAsync()).Status);
         }
 
         [Test]
