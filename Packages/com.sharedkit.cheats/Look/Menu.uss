@@ -342,8 +342,8 @@
     flex-grow: 1;
 }
 
+/* No flex-grow: in a wrapping line it stretches the face to the height of the whole control. */
 .cheats .cheats-face {
-    flex-grow: 1;
     min-height: 42px;
     padding: 0 10px;
     -unity-text-align: middle-center;

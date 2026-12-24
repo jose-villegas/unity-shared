@@ -709,6 +709,53 @@ namespace Shared.Cheats.Tests
         }
 
         [UnityTest]
+        public IEnumerator AControlOnSeveralLinesKeepsItsButtonsApart(
+            [Values("Choice", "Dropdown", "Inline", "Stepper")] string kind)
+        {
+            yield return new EnterPlayMode();
+            using var stage = new Stage();
+            stage.Rotate();
+            var labels = new[] { "x1", "x4", "x16", "x64", "x256", "x1024" };
+            var row = new CheatRow("load", "Tools", "Load");
+            stage.Menu.Register((kind switch
+            {
+                "Choice" => row.Choice("Amount", labels, () => 0, _ => { }),
+                "Dropdown" => row.Dropdown("Amount", labels, () => 0, _ => { }),
+                "Inline" => row.Inline(line =>
+                {
+                    foreach (var label in labels)
+                    {
+                        line.Button(label, () => { });
+                    }
+                }),
+                _ => row.Stepper("Amount in every step", () => 0, _ => { })
+            }).Button("Next", () => { }));
+            stage.Menu.Open();
+            yield return Frames();
+            var controls = stage.Root.Q(className: "cheats-row").Q("controls");
+            if (kind == "Dropdown")
+            {
+                var fold = controls.Q<Button>("fold");
+                CheckFace(fold);
+                Submit(fold);
+                yield return Frames();
+            }
+            Assert.Greater(controls[0].layout.height, 60, "The control has to need several lines");
+            var hits = controls.Query<Button>(className: "cheats-hit").ToList();
+            var own = kind switch { "Stepper" => 2, "Dropdown" => labels.Length + 1, _ => labels.Length };
+            Assert.AreEqual(own + 1, hits.Count);
+            for (var i = 0; i < hits.Count; i++)
+            {
+                var face = CheckFace(hits[i]);
+                for (var other = 0; other < i; other++)
+                {
+                    var covered = hits[other].Q<Label>(className: "cheats-face");
+                    Assert.IsFalse(face.worldBound.Overlaps(covered.worldBound), $"{face.text} covers {covered.text}");
+                }
+            }
+        }
+
+        [UnityTest]
         public IEnumerator RemovingTheSceneReleasesBothCustomViewsAndBalancesTheHold()
         {
             yield return new EnterPlayMode();
@@ -876,6 +923,16 @@ namespace Shared.Cheats.Tests
             cancel.target = root.Q<Button>("fold");
             root.Q<Button>("fold").SendEvent(cancel);
             Assert.IsFalse(stage.Menu.IsOpen);
+        }
+
+        private static Label CheckFace(Button hit)
+        {
+            var face = hit.Q<Label>(className: "cheats-face");
+            var box = hit.worldBound;
+            Assert.AreEqual(48, box.height, 0.5f, face.text);
+            Assert.AreEqual(3, face.worldBound.yMin - box.yMin, 0.5f, face.text);
+            Assert.AreEqual(3, box.yMax - face.worldBound.yMax, 0.5f, face.text);
+            return face;
         }
 
         private static void CheckCorner(PanelSettings panel, VisualElement face)
