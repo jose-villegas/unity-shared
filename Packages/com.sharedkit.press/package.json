@@ -1,0 +1,11 @@
+{
+  "name": "com.sharedkit.press",
+  "version": "0.1.0",
+  "displayName": "Press",
+  "description": "UI Toolkit controls that give way under a finger like soft clay, and panels that land the same way. Plain C#; no UniRx or DI container.",
+  "unity": "6000.6",
+  "license": "MIT",
+  "dependencies": {
+    "com.unity.modules.uielements": "1.0.0"
+  }
+}

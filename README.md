@@ -15,6 +15,7 @@ except `com.google.play.games`, Google's Apache 2.0 plugin, and the [Baiyuandian
 | [`com.sharedkit.localization`](Packages/com.sharedkit.localization/README.md) | Text in many languages from plain-text tables, with plurals, the device's language picked automatically, self-updating TextMesh Pro labels, fallback fonts for other scripts and a snapping language list for uGUI and UI Toolkit |
 | [`com.sharedkit.odometer`](Packages/com.sharedkit.odometer/README.md) | Rolling digits and state icons for UI Toolkit and integer counters for TextMesh Pro |
 | [`com.sharedkit.persistence`](Packages/com.sharedkit.persistence/README.md) | Saves whole typed documents and settings through one small backend that can be exchanged: files, PlayerPrefs, memory or a game's own server, with a fake one and contract tests for it |
+| [`com.sharedkit.press`](Packages/com.sharedkit.press/README.md) | UI Toolkit controls that give way under a finger like soft clay, and panels that land the same way |
 | [`com.sharedkit.sound`](Packages/com.sharedkit.sound/README.md) | One-shots with voice limits and priorities, loops that fade and carry on across scenes, a saved volume per group, and a tap for every UI Toolkit button |
 
 ## Using a package
