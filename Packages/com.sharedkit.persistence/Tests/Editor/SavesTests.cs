@@ -394,7 +394,7 @@ namespace Shared.Persistence.Tests
             var save = purse.SaveAsync(new Purse { Cash = 6 });
             server.Release();
             Assert.AreEqual(1, Current(await load));
-            Assert.AreEqual(SaveStatus.Conflict, (await save).Status);
+            Assert.AreEqual(SaveStatus.Refused, (await save).Status);
             Assert.AreEqual(1, await Stored());
         }
 
@@ -533,6 +533,7 @@ namespace Shared.Persistence.Tests
                 var load = purse.LoadAsync(cancel.Token);
                 var other = purse.LoadAsync();
                 cancel.Cancel();
+                mainThread.RunAll();
                 Assert.IsTrue(list.IsCanceled && load.IsCanceled);
                 server.Release();
                 mainThread.RunAll();

@@ -30,6 +30,8 @@ namespace Shared.Persistence
 
         // What the game knows of. Only the request under way touches these.
         private bool known;
+        private long clock;
+        private long knownSince;
         private string basis;
         private SaveAnswer<T> unseen;
         private readonly HashSet<string> unanswered = new();
@@ -60,9 +62,19 @@ namespace Shared.Persistence
 #endif
         }
 
-        public Task<SaveAnswer<T>> LoadAsync(CancellationToken ct = default)
+        public async Task<SaveAnswer<T>> LoadAsync(CancellationToken ct = default)
         {
-            return Ask(Kind.Load, null, ct);
+            var asked = Ask(Kind.Load, null, ct, out var load);
+            var answer = await asked;
+
+            // Runs right before the game's own code behind its await. Until then, a frame later or never if the wait was
+            // cancelled, saves go out with what the game knew before, and the backend tells if that is no longer stored.
+            if (answer.Status == SaveStatus.Done || answer.Status == SaveStatus.Missing)
+            {
+                _ = Enqueue(new Request(Kind.Rebase) { Load = load, Seen = answer }, default, out _);
+            }
+
+            return answer;
         }
 
         public Task<SaveAnswer<T>> SaveAsync(T whole, CancellationToken ct = default)
@@ -92,12 +104,12 @@ namespace Shared.Persistence
                 throw new ArgumentException("What can't be read is set aside or deleted, not written over.", nameof(seen));
             }
 
-            Enqueue(new Request(Kind.Rebase) { Seen = seen }, default);
+            Enqueue(new Request(Kind.Rebase) { Seen = seen }, default, out _);
         }
 
         public void Rebase(Saved<T> seen)
         {
-            Enqueue(new Request(Kind.Rebase) { State = seen ?? throw new ArgumentNullException(nameof(seen)) }, default);
+            Enqueue(new Request(Kind.Rebase) { State = seen ?? throw new ArgumentNullException(nameof(seen)) }, default, out _);
         }
 
         internal override Task FlushAsync()
@@ -118,12 +130,18 @@ namespace Shared.Persistence
 
         private Task<SaveAnswer<T>> Ask(Kind kind, T value, CancellationToken ct)
         {
+            return Ask(kind, value, ct, out _);
+        }
+
+        private Task<SaveAnswer<T>> Ask(Kind kind, T value, CancellationToken ct, out Request asked)
+        {
             if (ct.IsCancellationRequested)
             {
+                asked = null;
                 return Task.FromCanceled<SaveAnswer<T>>(ct);
             }
 
-            var answer = Enqueue(new Request(kind) { Value = value }, ct);
+            var answer = Enqueue(new Request(kind) { Value = value }, ct, out asked);
             if (!inline)
             {
                 _ = PumpAsync();
@@ -140,7 +158,8 @@ namespace Shared.Persistence
             return answer;
         }
 
-        private Task<SaveAnswer<T>> Enqueue(Request request, CancellationToken ct)
+        /// <param name="taken">The one that is carried out: this, or the waiting one it was added to.</param>
+        private Task<SaveAnswer<T>> Enqueue(Request request, CancellationToken ct, out Request taken)
         {
             lock (queueGate)
             {
@@ -150,11 +169,13 @@ namespace Shared.Persistence
                     // First what may throw, on a token whose source is disposed: then nothing was asked for.
                     var shared = last.Answer.Wait(ct);
                     last.Value = request.Value;
+                    taken = last;
                     return shared;
                 }
 
                 var answer = request.Answer.Wait(ct);
                 waiting.Add(request);
+                taken = request;
                 return answer;
             }
         }
@@ -182,7 +203,7 @@ namespace Shared.Persistence
                 while (TryTakeNext(out var request))
                 {
                     // Complete already: BackendCall sees to it.
-                    Finish(request, RunAsync(request).GetAwaiter().GetResult());
+                    request.Answer.Finish(RunAsync(request).GetAwaiter().GetResult());
                 }
             }
         }
@@ -201,40 +222,7 @@ namespace Shared.Persistence
 
             while (TryTakeNext(out var request))
             {
-                Finish(request, await RunAsync(request));
-            }
-        }
-
-        // What a load brings counts as seen once a caller has it, not when it arrives. A save asked for before that knew
-        // nothing of it.
-        private void Finish(Request request, SaveAnswer<T> answer)
-        {
-            var isLoaded = request.Kind == Kind.Load
-                && (answer.Status == SaveStatus.Done || answer.Status == SaveStatus.Missing);
-            var unaware = isLoaded ? WaitingSaves() : null;
-            if (!request.Answer.Finish(answer) || !isLoaded)
-            {
-                return;
-            }
-
-            var revision = answer.TryGetCurrent(out var current) ? current.Revision : null;
-            if (unseen != null || (revision != basis && !request.BroughtOwn))
-            {
-                foreach (var save in unaware)
-                {
-                    save.Overtaken = new SaveAnswer<T>(SaveStatus.Conflict, current, current == null,
-                        "A load brought another state after this save was asked for.");
-                }
-            }
-
-            Know(revision);
-        }
-
-        private List<Request> WaitingSaves()
-        {
-            lock (queueGate)
-            {
-                return waiting.Where(request => request.Kind == Kind.Save).ToList();
+                request.Answer.Finish(await RunAsync(request));
             }
         }
 
@@ -247,7 +235,7 @@ namespace Shared.Persistence
                     case Kind.Load:
                         return await RunLoadAsync(request);
                     case Kind.Save:
-                        return request.Overtaken ?? await RunSaveAsync(request.Value);
+                        return await RunSaveAsync(request.Value);
                     case Kind.Delete:
                         return await RunDeleteAsync();
                     case Kind.SetAside:
@@ -266,10 +254,10 @@ namespace Shared.Persistence
         private async Task<SaveAnswer<T>> RunLoadAsync(Request request)
         {
             var read = await ReadAsync(false);
+            request.Arrived = ++clock;
             switch (read.Status)
             {
                 case SaveStatus.Done:
-                    request.BroughtOwn = read.Id != null && unanswered.Contains(read.Id);
                     return new SaveAnswer<T>(SaveStatus.Done, read.State);
                 case SaveStatus.Missing:
                     return new SaveAnswer<T>(SaveStatus.Missing, nothingStored: true);
@@ -458,6 +446,18 @@ namespace Shared.Persistence
                 return;
             }
 
+            if (request.Load != null)
+            {
+                // The game's own save, its word on another answer or a later load may be newer than what this one found.
+                if (request.Load.Arrived > knownSince)
+                {
+                    Know(request.Seen.TryGetCurrent(out var loaded) ? loaded.Revision : null);
+                    knownSince = request.Load.Arrived;
+                }
+
+                return;
+            }
+
             // Several callers get the answer that holds the saves back. Once one of them has gone on from it, the
             // others' word for it is old.
             if (request.Seen != unseen)
@@ -483,6 +483,7 @@ namespace Shared.Persistence
         private void Know(string revision)
         {
             known = true;
+            knownSince = ++clock;
             basis = revision;
             unseen = null;
             unanswered.Clear();
@@ -619,11 +620,11 @@ namespace Shared.Persistence
             internal SaveAnswer<T> Seen;
             internal Saved<T> State;
 
-            /// <summary>A load found the game's own save that nobody had answered.</summary>
-            internal bool BroughtOwn;
+            /// <summary>When a load's answer came, by the document's own clock.</summary>
+            internal long Arrived;
 
-            /// <summary>The answer to a save, given without sending it.</summary>
-            internal SaveAnswer<T> Overtaken;
+            /// <summary>The load whose answer, in <see cref="Seen"/>, the game has.</summary>
+            internal Request Load;
 
             internal Request(Kind kind)
             {
