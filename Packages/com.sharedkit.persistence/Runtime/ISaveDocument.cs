@@ -12,7 +12,9 @@ namespace Shared.Persistence
         /// <summary>
         /// Reads what is stored. An <see cref="SaveStatus.Unreadable"/> one brings the state before it, if the backend
         /// has one that can be read; if there is one and it can't, the detail says so. What it brings counts as seen when
-        /// the game's code behind its await runs, not when it arrives. A load that was cancelled changes nothing.
+        /// the game's code behind its await runs, not when it arrives. Behind <c>Task.WhenAll</c> that code runs later, and
+        /// the load counts as seen before the game reads it: ask for no save in between. A load that was cancelled changes
+        /// nothing, and one that is older than a save's answer doesn't let later saves through.
         /// </summary>
         Task<SaveAnswer<T>> LoadAsync(CancellationToken ct = default);
 
@@ -31,8 +33,9 @@ namespace Shared.Persistence
         Task<SaveAnswer<T>> SaveAsync(T whole, CancellationToken ct = default);
 
         /// <summary>
-        /// Removes the save, an unreadable one too, and the state before it. If the game knows a state, only that one:
-        /// <see cref="SaveStatus.Conflict"/> says that another is stored.
+        /// Removes the save and the state before it. Before the game has loaded, saved or been told of anything, that is
+        /// whatever is there. After that it is only what the game knows: <see cref="SaveStatus.Conflict"/> says that
+        /// another state is stored. An unreadable save or one of a newer version is removed once the game has that answer.
         /// </summary>
         Task<SaveAnswer<T>> DeleteAsync(CancellationToken ct = default);
 

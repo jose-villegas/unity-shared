@@ -379,7 +379,9 @@ namespace Shared.Persistence.Tests
             var answer = await save;
             Assert.AreEqual(SaveStatus.Conflict, answer.Status);
             Assert.AreEqual(2, Current(answer));
-            Assert.AreEqual(SaveStatus.Done, (await purse.SaveAsync(new Purse { Cash = 3 })).Status, "The game has the load's answer");
+            Assert.AreEqual(SaveStatus.Conflict, (await purse.SaveAsync(new Purse { Cash = 3 })).Status, "Newer than the load");
+            purse.Rebase(answer);
+            Assert.AreEqual(SaveStatus.Done, (await purse.SaveAsync(new Purse { Cash = 3 })).Status);
         }
 
         // What is stored is as known, but the save is one the game made before it could take the refused one back.
