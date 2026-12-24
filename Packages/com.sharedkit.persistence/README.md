@@ -25,6 +25,8 @@ what happened, and the game decides what to do about it.**
   `.Upgrade<FleetSave, FleetSave>(from: 1, old => old)`.
 - **One backend and one `Saves` for each player.** After another one signed in, make both anew and open the documents
   again: what the old ones know belongs to the account before.
+- **Loads.** What a load brings counts as seen once the game has its answer. A cancelled load changes nothing, and a save
+  asked for before the answer gets `Conflict` if the load brings another state.
 - **Order.** Requests to a document run one after another. While one save is under way only the newest of the later ones
   waits, and answers for those it replaced.
 - **When the app goes away**, save and call `FlushAsync`. Over a backend on the device both are finished when it returns.
@@ -68,7 +70,7 @@ public async Task SetTextSizeAsync(int percent)
 - **Three interfaces.** `ISettingsReader` reads, `ISettings` also sets and saves, and `ISettingsDocument` is for the one
   place that opens them and decides after a `Conflict`. All three can be mocked, and none says where the settings are kept.
 - **`Opened`** is the answer to the load. Unless it is `Done` or `Missing` the settings aren't known, and each gives its
-  fallback; whether to play on like that is up to the game.
+  older value, or else its fallback; whether to play on like that is up to the game.
 - **`Take` or `Keep` after a `Conflict`.** `Take` goes on with what is stored; set again what the player just chose. `Keep`
   goes on with the values here and replaces the whole document, so a setting changed elsewhere is lost. It refuses, with
   `false`, if what is stored was never seen: after a start without an answer the game knows only what was set since, and
@@ -76,7 +78,8 @@ public async Task SetTextSizeAsync(int percent)
 - **A slider** sets its value at every step and saves once, when it is let go.
 - **Earlier builds.** A key that the document doesn't have is looked up in the reader given to `OpenAsync`. With
   `PlayerPrefsKeys` that is the same key in PlayerPrefs, of the same kind. It is never written or deleted there, so the
-  earlier build still finds its own. `Delete` holds for both.
+  earlier build still finds its own. `Delete` holds for both. It is looked up there each time, so keep a text that is
+  needed every frame.
 - **Other packages** that ask for a store of their own, for a language or a volume, get a few lines over `ISettings`.
 
 ## Files
@@ -110,8 +113,8 @@ its start and Unity has no lock for them. The `Conflict` between two copies is o
 |---|---|
 | `Shared.Persistence` | the interface, `Saves` and the backends |
 | `Shared.Persistence.Testing` | for a game's tests: `FakeBackend`, and `SaveBackendContract`, the tests every backend has to pass. Only compiled where the package is listed under `testables` |
-| `Shared.Persistence.TestGuard` | keeps tests away from the real saves, in every project with the Test Framework |
-| `Shared.Persistence.Tests` | EditMode tests |
+| `Shared.Persistence.TestGuard` | keeps tests away from the real saves, in every project with the Test Framework 1.4.0 or later |
+| `Shared.Persistence.Tests`, `.PlayTests` | EditMode tests, and one in Play Mode for the guard |
 
 ## Wiring it in a game
 

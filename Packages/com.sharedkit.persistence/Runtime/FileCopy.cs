@@ -20,9 +20,9 @@ namespace Shared.Persistence
     }
 
     /// <summary>
-    /// One of the two files of a save, or its value in PlayerPrefs: a line of 128 bytes, <c>copy 1 {number} {length} {hash} {check}</c>, and the bytes
-    /// behind it. The higher number is the later one; the hash covers the bytes, the check the line. The line is written
-    /// last: while it is zeros, the write hasn't finished.
+    /// One of the two files of a save, or its value in PlayerPrefs: a line of 128 bytes,
+    /// <c>copy 1 {number} {length} {hash} {check}</c>, and the bytes behind it. The higher number is the later one; the
+    /// hash covers the bytes, the check the line. The line is written last: while it is zeros, the write hasn't finished.
     /// </summary>
     internal sealed class FileCopy
     {
