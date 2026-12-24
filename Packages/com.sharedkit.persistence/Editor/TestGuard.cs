@@ -27,6 +27,7 @@ namespace Shared.Persistence
         static TestGuard()
         {
             TestRunnerApi.RegisterTestCallback(new TestGuard(), int.MaxValue);
+            EditorApplication.playModeStateChanged += BeginBeforeTheGame;
             if (SessionState.GetBool(Active, false))
             {
                 Begin();
@@ -53,6 +54,15 @@ namespace Shared.Persistence
             if (!result.Test.IsSuite && !RealStore.IsRefused)
             {
                 Debug.LogError($"{result.Test.FullName} left the real saves in reach of the tests after it.");
+                Begin();
+            }
+        }
+
+        // In Play Mode the framework says that a run has started only after the game's own start.
+        private static void BeginBeforeTheGame(PlayModeStateChange change)
+        {
+            if (change == PlayModeStateChange.ExitingEditMode && IsRunActive?.Invoke() == true)
+            {
                 Begin();
             }
         }
