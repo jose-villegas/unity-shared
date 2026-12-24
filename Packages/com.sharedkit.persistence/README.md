@@ -27,12 +27,15 @@ what happened, and the game decides what to do about it.**
   again: what the old ones know belongs to the account before.
 - **Loads.** What a load brings counts as seen when the game's code behind the `await` runs, not when it arrives. A save or
   a delete asked for before that goes by what the game knew until then, and gets `Conflict` if something else is stored.
-  A cancelled load changes nothing.
+  A cancelled load changes nothing. Behind `Task.WhenAll` the code runs later than the load counts as seen: await a load
+  itself, or ask for no save until its answer was read.
+- **Deletes.** Before the game has loaded or saved anything, `DeleteAsync` removes whatever is there. After that it removes
+  only what the game knows, and an unreadable or newer save only once the game was told of it.
 - **Order.** Requests to a document run one after another. While one save is under way only the newest of the later ones
   waits, and answers for those it replaced.
 - **When the app goes away**, save and call `FlushAsync`. Over a backend on the device both are finished when it returns.
   Over a server they are only sent, if that: the next load tells. A save of `Settings` asked for while they are being
-  loaded waits for that load, and `FlushAsync` doesn't know of it.
+  loaded or set aside waits for that, and `FlushAsync` doesn't know of it.
 - **Threads.** Call it from the main thread. A backend on the device that allows it writes ordinary saves on another, so
   hand over a document the game no longer changes. The type's `Check` and the format run there too: nothing of Unity's
   in them but `JsonUtility`.
@@ -71,9 +74,11 @@ public async Task SetTextSizeAsync(int percent)
 
 - **Three interfaces.** `ISettingsReader` reads, `ISettings` also sets and saves, and `ISettingsDocument` is for the one
   place that opens them and decides after a `Conflict`. All three can be mocked, and none says where the settings are kept.
-- **`Opened`** is the answer to the load. Unless it is `Done` or `Missing` the settings aren't known, and each gives its
-  older value, or else its fallback; whether to play on like that is up to the game. To ask again, call `LoadAsync` on
-  them. `OpenAsync` over the same `ISaves` does that too and gives back the same object, never a second one.
+- **`Opened`** is the answer to the last load that brought them, or to the last one as long as none did. Unless it is
+  `Done` or `Missing` the settings aren't known, and each gives its older value, or else its fallback; whether to play on
+  like that is up to the game. To ask again, call `LoadAsync` on them. `OpenAsync` over the same `ISaves` does that too
+  and gives back the same object, never a second one. Either way, what was set and not saved is gone once the load has
+  brought them.
 - **`Take` or `Keep` after a `Conflict`.** `Take` goes on with what is stored; set again what the player just chose. `Keep`
   goes on with the values here and replaces the whole document, so a setting changed elsewhere is lost. It refuses, with
   `false`, if what is stored was never seen: after a start without an answer the game knows only what was set since, and
