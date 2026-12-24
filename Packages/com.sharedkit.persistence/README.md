@@ -25,12 +25,14 @@ what happened, and the game decides what to do about it.**
   `.Upgrade<FleetSave, FleetSave>(from: 1, old => old)`.
 - **One backend and one `Saves` for each player.** After another one signed in, make both anew and open the documents
   again: what the old ones know belongs to the account before.
-- **Loads.** What a load brings counts as seen once the game has its answer. A cancelled load changes nothing, and a save
-  asked for before the answer gets `Conflict` if the load brings another state.
+- **Loads.** What a load brings counts as seen when the game's code behind the `await` runs, not when it arrives. A save or
+  a delete asked for before that goes by what the game knew until then, and gets `Conflict` if something else is stored.
+  A cancelled load changes nothing.
 - **Order.** Requests to a document run one after another. While one save is under way only the newest of the later ones
   waits, and answers for those it replaced.
 - **When the app goes away**, save and call `FlushAsync`. Over a backend on the device both are finished when it returns.
-  Over a server they are only sent, if that: the next load tells.
+  Over a server they are only sent, if that: the next load tells. A save of `Settings` asked for while they are being
+  loaded waits for that load, and `FlushAsync` doesn't know of it.
 - **Threads.** Call it from the main thread. A backend on the device that allows it writes ordinary saves on another, so
   hand over a document the game no longer changes. The type's `Check` and the format run there too: nothing of Unity's
   in them but `JsonUtility`.
@@ -70,7 +72,8 @@ public async Task SetTextSizeAsync(int percent)
 - **Three interfaces.** `ISettingsReader` reads, `ISettings` also sets and saves, and `ISettingsDocument` is for the one
   place that opens them and decides after a `Conflict`. All three can be mocked, and none says where the settings are kept.
 - **`Opened`** is the answer to the load. Unless it is `Done` or `Missing` the settings aren't known, and each gives its
-  older value, or else its fallback; whether to play on like that is up to the game.
+  older value, or else its fallback; whether to play on like that is up to the game. To ask again, call `LoadAsync` on
+  them. `OpenAsync` over the same `ISaves` does that too and gives back the same object, never a second one.
 - **`Take` or `Keep` after a `Conflict`.** `Take` goes on with what is stored; set again what the player just chose. `Keep`
   goes on with the values here and replaces the whole document, so a setting changed elsewhere is lost. It refuses, with
   `false`, if what is stored was never seen: after a start without an answer the game knows only what was set since, and
@@ -114,7 +117,7 @@ its start and Unity has no lock for them. The `Conflict` between two copies is o
 | `Shared.Persistence` | the interface, `Saves` and the backends |
 | `Shared.Persistence.Testing` | for a game's tests: `FakeBackend`, and `SaveBackendContract`, the tests every backend has to pass. Only compiled where the package is listed under `testables` |
 | `Shared.Persistence.TestGuard` | keeps tests away from the real saves, in every project with the Test Framework 1.4.0 or later |
-| `Shared.Persistence.Tests`, `.PlayTests` | EditMode tests, and one in Play Mode for the guard |
+| `Shared.Persistence.Tests`, `.PlayTests` | EditMode tests, and in Play Mode those for the guard and for a load over several frames |
 
 ## Wiring it in a game
 
