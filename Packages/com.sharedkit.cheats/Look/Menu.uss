@@ -499,6 +499,17 @@
     margin: 6px 0;
 }
 
+.cheats .cheats-context {
+    color: var(--cheats-text);
+    margin: 8px 2px 0;
+    font-size: 19px;
+}
+
+.cheats .is-compact .cheats-context, .cheats .is-short .cheats-context {
+    margin: 2px 2px 0;
+    font-size: 14px;
+}
+
 .cheats .cheats-reading #caption, .cheats .cheats-message #fold {
     flex-grow: 1;
     flex-basis: 45%;

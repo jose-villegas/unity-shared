@@ -17,13 +17,19 @@ namespace Shared.Cheats
         private readonly Action _used;
         private readonly List<Bindings> _bindings = new();
         private readonly HashSet<(MenuTab, string)> _folded = new();
-        private readonly Vector2[] _offsets = new Vector2[3];
+        private readonly Dictionary<(MenuTab, string), Vector2> _offsets = new();
+        // The tag chosen on each screen. Without a screen the name is empty.
+        private readonly Dictionary<string, string> _tags = new();
         private readonly Dictionary<int, VisualElement> _messages = new();
         private SheetWindow _window;
         private VisualElement _list;
         private MenuTab _tab;
+        // The screen the list was made for.
+        private string _context;
+        // Where the list should be scrolled to, and how far it got. A shorter list in between must not forget the place.
+        private Vector2 _goal;
+        private Vector2? _reached;
         private string _search = "";
-        private string _tag;
         private bool _tagsExpanded;
         private bool _finding;
         private (Template Kind, string Id)? _focus;
@@ -44,6 +50,8 @@ namespace Shared.Cheats
         }
 
         internal bool Sampling { get; private set; }
+        // The log is the same on every screen.
+        private (MenuTab, string) Place => (_tab, _tab == MenuTab.Log ? null : _context);
 
         public void Dispose()
         {
@@ -54,10 +62,7 @@ namespace Shared.Cheats
         internal void Detach()
         {
             _version++;
-            if (_window != null)
-            {
-                _offsets[(int)_tab] = _window.Scroll.scrollOffset;
-            }
+            KeepPlace();
             Unbind();
             _messages.Clear();
             _focus = null;
@@ -77,19 +82,8 @@ namespace Shared.Cheats
             {
                 Search(scroll);
             }
-            _list = new VisualElement();
-            _list.AddToClassList("cheats-rows");
-            var list = _list;
-            list.RegisterCallback<GeometryChangedEvent>(Restore);
-            scroll.Add(list);
+            AddList();
             Rebuild();
-
-            void Restore(GeometryChangedEvent evt)
-            {
-                list.UnregisterCallback<GeometryChangedEvent>(Restore);
-                // The old tab's scroller limits can still apply before this layout pass.
-                list.schedule.Execute(() => scroll.scrollOffset = _offsets[(int)tab]);
-            }
         }
 
         internal void ToggleSearch(Action<MenuTab> select)
@@ -98,10 +92,10 @@ namespace Shared.Cheats
             if (!_finding)
             {
                 _search = "";
-                _tag = null;
+                _tags.Clear();
             }
             select(MenuTab.Cheats);
-            _offsets[(int)MenuTab.Cheats] = Vector2.zero;
+            _goal = Vector2.zero;
             if (_finding)
             {
                 _window.Scroll.Q<TextField>("search").Focus();
@@ -166,6 +160,10 @@ namespace Shared.Cheats
             {
                 return;
             }
+            if (_window != null && _context != _entries.Context)
+            {
+                ChangeContext();
+            }
             _list.Clear();
             if (_window == null)
             {
@@ -178,8 +176,7 @@ namespace Shared.Cheats
                     Cheats(version);
                     break;
                 case MenuTab.Diagnostics:
-                    Groups(_entries.Items.Where(item => item is not CheatRow).GroupBy(item => item.Section)
-                        .OrderBy(group => group.Key == "System" ? 1 : 0), version);
+                    Places(_entries.Items.Where(item => item is not CheatRow).OrderBy(item => item.Section == "System" ? 1 : 0), version);
                     break;
                 case MenuTab.Log:
                     _messages.Clear();
@@ -190,6 +187,60 @@ namespace Shared.Cheats
             {
                 _window.Activate(_tab, _finding);
                 _focus = null;
+            }
+        }
+
+        private void AddList()
+        {
+            _context = _entries.Context;
+            _reached = null;
+            _goal = _offsets.TryGetValue(Place, out var kept) ? kept : Vector2.zero;
+            var list = _list = new VisualElement();
+            list.AddToClassList("cheats-rows");
+            list.RegisterCallback<GeometryChangedEvent>(Restore);
+            _window.Scroll.Add(list);
+
+            void Restore(GeometryChangedEvent evt)
+            {
+                list.UnregisterCallback<GeometryChangedEvent>(Restore);
+                // The old list's scroller limits can still apply before this layout pass.
+                list.schedule.Execute(() =>
+                {
+                    if (_list == list)
+                    {
+                        _window.Scroll.scrollOffset = _goal;
+                        _reached = _window.Scroll.scrollOffset;
+                    }
+                });
+            }
+        }
+
+        private void KeepPlace()
+        {
+            if (_window == null)
+            {
+                return;
+            }
+            var offset = _window.Scroll.scrollOffset;
+            if (_reached.HasValue && _reached != offset)
+            {
+                _goal = offset;
+            }
+            _offsets[Place] = _goal;
+        }
+
+        // The search field and the sheet stay as they are.
+        private void ChangeContext()
+        {
+            KeepPlace();
+            var focused = _list.focusController?.focusedElement as VisualElement;
+            var lost = focused != null && _list.Contains(focused);
+            _messages.Clear();
+            _list.RemoveFromHierarchy();
+            AddList();
+            if (lost)
+            {
+                _window.Activate(_tab, _finding);
             }
         }
 
@@ -223,11 +274,17 @@ namespace Shared.Cheats
 
         private void Cheats(int version)
         {
+            // The rows with the chosen tag may be gone. It applies again when they return.
+            _tags.TryGetValue(_context ?? "", out var tag);
+            if (!_entries.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase))
+            {
+                tag = null;
+            }
             if (_finding)
             {
-                Tags();
+                Tags(tag);
             }
-            var matches = _entries.Filter(_search, _tag).ToList();
+            var matches = _entries.Filter(_search, tag).ToList();
             if (matches.Count == 0)
             {
                 Notice("No matching cheats");
@@ -236,17 +293,13 @@ namespace Shared.Cheats
             var favourites = matches.Where(_entries.Starred).ToList();
             if (Mount(favourites, version))
             {
-                Groups(matches.Except(favourites).GroupBy(row => row.Section), version);
+                Places(matches.Except(favourites), version);
             }
         }
 
-        private void Tags()
+        private void Tags(string selected)
         {
             var tags = _entries.Tags.ToList();
-            if (!tags.Contains(_tag, StringComparer.OrdinalIgnoreCase))
-            {
-                _tag = null;
-            }
             if (tags.Count == 0)
             {
                 return;
@@ -257,13 +310,13 @@ namespace Shared.Cheats
             void Tag(string tag)
             {
                 var button = _templates.Add(Template.Tag, strip).Q<Button>("action");
-                var active = string.Equals(tag, _tag, StringComparison.OrdinalIgnoreCase);
+                var active = string.Equals(tag, selected, StringComparison.OrdinalIgnoreCase);
                 button.text = tag ?? "All";
                 button.EnableInClassList("is-selected", active);
                 KeepFocus(button, Template.Tag, tag);
                 button.clicked += () =>
                 {
-                    _tag = active ? null : tag;
+                    _tags[_context ?? ""] = active ? null : tag;
                     _dirty = true;
                 };
             }
@@ -272,9 +325,9 @@ namespace Shared.Cheats
             {
                 tags.ForEach(Tag);
             }
-            else if (_tag != null)
+            else if (selected != null)
             {
-                Tag(_tag);
+                Tag(selected);
             }
             if (tags.Count > 5)
             {
@@ -353,15 +406,35 @@ namespace Shared.Cheats
             };
         }
 
-        private void Groups(IEnumerable<IGrouping<string, MenuEntry>> groups, int version)
+        // The current screen's sections under its name, then those for every screen. Without a screen there are no headings.
+        private void Places(IEnumerable<MenuEntry> entries, int version)
         {
-            foreach (var group in groups)
+            foreach (var part in entries.ToLookup(_entries.IsLocal).OrderByDescending(part => part.Key))
             {
-                if (Group(group.Key, group.Key, group.Count()) && !Mount(group, version))
+                var name = part.Key ? _context : "Everywhere";
+                if (_context != null)
+                {
+                    var heading = _templates.Add(Template.Label, _list).Q<Label>("text");
+                    heading.text = name;
+                    heading.AddToClassList("cheats-context");
+                }
+                if (!Groups(part.GroupBy(entry => entry.Section), part.Key ? name : "", version))
                 {
                     return;
                 }
             }
+        }
+
+        private bool Groups(IEnumerable<IGrouping<string, MenuEntry>> groups, string place, int version)
+        {
+            foreach (var group in groups)
+            {
+                if (Group(place + "/" + group.Key, group.Key, group.Count()) && !Mount(group, version))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private bool Mount(IEnumerable<MenuEntry> entries, int version)
