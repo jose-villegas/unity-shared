@@ -52,7 +52,6 @@ namespace Shared.Press
         private VisualElement tree;
         private Press latest;
         private bool disposed;
-        private bool looking;
 
         /// <param name="off">How a disabled control gives way; null leaves it as it is.</param>
         public Presses(VisualElement root, PressFeel feel, PressFeel off = null)
@@ -351,11 +350,18 @@ namespace Shared.Press
         private void Follow(PointerMoveEvent evt)
         {
             ref var finger = ref fingers[evt.pointerId];
-            // The extra move of LookAgain is not where the finger is.
-            if (finger.Press == null || looking)
+            if (finger.Press == null)
             {
                 return;
             }
+
+            // The extra move of LookAgain is not where the finger is. Unity delivers it only after the present event.
+            if (finger.Extra == (Vector2)evt.position)
+            {
+                return;
+            }
+
+            finger.Extra = null;
 
             if (finger.Slides && ((Vector2)evt.position - finger.Start).sqrMagnitude > feel.SlideReach * feel.SlideReach)
             {
@@ -412,15 +418,8 @@ namespace Shared.Press
                     fingerId = evt.pointerId - PointerId.touchPointerIdBase, phase = TouchPhase.Moved, position = lower,
                     pressure = 1f, maximumPossiblePressure = 1f
                 });
-            looking = true;
-            try
-            {
-                tree.SendEvent(again);
-            }
-            finally
-            {
-                looking = false;
-            }
+            fingers[evt.pointerId].Extra = lower;
+            tree.SendEvent(again);
         }
 
         // The finger nearest to its upper edge decides.
@@ -671,6 +670,7 @@ namespace Shared.Press
             internal bool Inside;
             internal bool Slides;
             internal bool Waiting;
+            internal Vector2? Extra;
         }
     }
 }
