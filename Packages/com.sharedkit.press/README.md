@@ -27,7 +27,7 @@ sound or haptic.
 - **At the edge of a list** a control swells to the free side only, as the list would cut off the other.
 - **Lengths are points**, not shares, so a large panel moves no more than a small button.
 - **The hollow** is drawn on the control itself, above its background and below its words and children, so lists cut it off
-  and it needs no element, texture or draw call of its own. A key or gamepad leaves none. `Dent = 0` switches it off. Its
+  and it needs no element, texture or draw call of its own. A `background-image` counts as background and lies under it. A key or gamepad leaves none. `Dent = 0` switches it off. Its
   colours blend differently in a linear and a gamma project; tune them in yours.
 - **Landing:** only the edge the panel grew towards moves, most in its middle. The panel draws its background bent while it
   lands: the colour, the lower border and the rounding, no image and no other border. Without `overflow: hidden`, which
@@ -36,7 +36,11 @@ sound or haptic.
 - **Reduced motion:** leave out `Land`, and the unfolding before it. Keep the press: it is small, stays under the finger
   and says that the tap was heard.
 - **Create it after the game's own callbacks on the root.** One that stops a pointer down there keeps it from pressing.
-- **Taps on the upper edge** still count: the edge sinks only as far as the finger, never from under it.
+- **Taps on the upper edge** still count: the edge sinks only as far as the finger. When a finger slides up to it, the
+  package sends the panel one more move a point lower, so that Unity finds the control again; a list around the control
+  sees that move too. One click stays lost: a finger that jumps to the very edge in the same moment as it lifts.
+- **A control with a `scale` of its own** jumps a little when pressed, as the press moves its `transform-origin`. Give it a
+  child with `press-face` instead.
 - **Style sheets:** a `:active` scale or a transition on `scale` would fight it, and on a landing panel a
   transition on `background-color` too.
 

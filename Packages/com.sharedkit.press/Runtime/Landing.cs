@@ -13,7 +13,8 @@ namespace Shared.Press
         private const int CornerSteps = 8;
         private const int EdgeSteps = 20;
 
-        private static readonly StyleColor Hidden = new(Color.clear);
+        // Clear, but not as a game would write it, so that a panel made clear meanwhile is told from this.
+        private static readonly StyleColor Hidden = new(new Color(0f, 0f, 1f / 512f, 0f));
 
         private readonly VisualElement element;
         private readonly Action<MeshGenerationContext> draw;
@@ -29,6 +30,7 @@ namespace Shared.Press
         private double started;
         private float from;
         private float level;
+        private int finished = -2;
 
         internal Landing(VisualElement element)
         {
@@ -55,20 +57,15 @@ namespace Shared.Press
 
             Resting = false;
             var style = element.resolvedStyle;
-            // Right after another landing the style still says clear.
-            if (style.backgroundColor.a > 0f)
-            {
-                face = style.backgroundColor;
-                lip = style.borderBottomColor;
-            }
-
+            ownFace = element.style.backgroundColor;
+            ownLip = element.style.borderBottomColor;
+            face = Current(ownFace, style.backgroundColor, face);
+            lip = Current(ownLip, style.borderBottomColor, lip);
             lipHeight = style.borderBottomWidth;
             corners[0] = style.borderTopLeftRadius;
             corners[1] = style.borderTopRightRadius;
             corners[2] = style.borderBottomRightRadius;
             corners[3] = style.borderBottomLeftRadius;
-            ownFace = element.style.backgroundColor;
-            ownLip = element.style.borderBottomColor;
             element.style.backgroundColor = Hidden;
             element.style.borderBottomColor = Hidden;
         }
@@ -99,6 +96,7 @@ namespace Shared.Press
 
             TakeColors();
             Resting = true;
+            finished = Time.frameCount;
             level = 0f;
             element.style.backgroundColor = ownFace;
             element.style.borderBottomColor = ownLip;
@@ -137,6 +135,17 @@ namespace Shared.Press
         {
             var off = 2f * along - 1f;
             return 1f - 0.8f * off * off;
+        }
+
+        // Right after another landing a colour from a style sheet still reads as hidden: then it is the one of before.
+        private Color Current(StyleColor own, Color resolved, Color before)
+        {
+            if (own.keyword == StyleKeyword.Undefined)
+            {
+                return own.value;
+            }
+
+            return resolved == Hidden.value && Time.frameCount - finished <= 1 ? before : resolved;
         }
 
         // The game gave the panel another colour meanwhile: that is the one to draw, and to leave behind.
@@ -200,24 +209,27 @@ namespace Shared.Press
             painter.Fill();
         }
 
-        // Down its right end, along the bottom and back along the face.
+        // Down its right end, along the bottom and back along the face. As Unity does it, the inner corners are as wide as the
+        // outer ones and flatter by the edge, and square where the edge is thicker than they are round.
         private void FillLip(Painter2D painter)
         {
             var width = size.x;
             var height = size.y;
             var inner = height - lipHeight;
-            var (_, _, c, d) = Corners(height - lipHeight);
+            var (_, _, c, d) = Corners(height);
+            var right = c > lipHeight ? new Vector2(c, c - lipHeight) : Vector2.zero;
+            var left = d > lipHeight ? new Vector2(d, d - lipHeight) : Vector2.zero;
             painter.fillColor = lip;
             painter.BeginPath();
-            painter.MoveTo(Bend(new Vector2(width, inner - c)));
+            painter.MoveTo(Bend(new Vector2(width, inner - right.y)));
             painter.LineTo(Bend(new Vector2(width, height - c)));
             Corner(painter, new Vector2(width - c, height - c), c, 0f, 90f);
             Edge(painter, new Vector2(width - c, height), new Vector2(d, height));
             Corner(painter, new Vector2(d, height - d), d, 90f, 180f);
-            painter.LineTo(Bend(new Vector2(0f, inner - d)));
-            Corner(painter, new Vector2(d, inner - d), d, 180f, 90f);
-            Edge(painter, new Vector2(d, inner), new Vector2(width - c, inner));
-            Corner(painter, new Vector2(width - c, inner - c), c, 90f, 0f);
+            painter.LineTo(Bend(new Vector2(0f, inner - left.y)));
+            Corner(painter, new Vector2(left.x, inner - left.y), left, 180f, 90f);
+            Edge(painter, new Vector2(left.x, inner), new Vector2(width - right.x, inner));
+            Corner(painter, new Vector2(width - right.x, inner - right.y), right, 90f, 0f);
             painter.ClosePath();
             painter.Fill();
         }
@@ -231,10 +243,15 @@ namespace Shared.Press
 
         private void Corner(Painter2D painter, Vector2 center, float radius, float start, float end)
         {
+            Corner(painter, center, new Vector2(radius, radius), start, end);
+        }
+
+        private void Corner(Painter2D painter, Vector2 center, Vector2 radius, float start, float end)
+        {
             for (var i = 1; i <= CornerSteps; i++)
             {
                 var angle = Mathf.Lerp(start, end, (float)i / CornerSteps) * Mathf.Deg2Rad;
-                painter.LineTo(Bend(center + radius * new Vector2(Mathf.Cos(angle), Mathf.Sin(angle))));
+                painter.LineTo(Bend(center + Vector2.Scale(radius, new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)))));
             }
         }
 

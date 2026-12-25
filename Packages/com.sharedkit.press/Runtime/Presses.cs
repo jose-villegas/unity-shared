@@ -52,6 +52,7 @@ namespace Shared.Press
         private VisualElement tree;
         private Press latest;
         private bool disposed;
+        private bool looking;
 
         /// <param name="off">How a disabled control gives way; null leaves it as it is.</param>
         public Presses(VisualElement root, PressFeel feel, PressFeel off = null)
@@ -350,7 +351,8 @@ namespace Shared.Press
         private void Follow(PointerMoveEvent evt)
         {
             ref var finger = ref fingers[evt.pointerId];
-            if (finger.Press == null)
+            // The extra move of LookAgain is not where the finger is.
+            if (finger.Press == null || looking)
             {
                 return;
             }
@@ -393,22 +395,32 @@ namespace Shared.Press
             }
         }
 
-        // Unity has just looked for what is under the finger, found nothing there, and for a touch keeps to that until the
-        // finger is on another point: lifted here, it would lose the click. One more move, a point lower, makes it look.
+        // Unity has just looked for what is under the finger, found nothing there, and for all but a mouse keeps to that until
+        // it is on another point: lifted here, it would lose the click. One more move, a point lower, makes it look.
         private void LookAgain(PointerMoveEvent evt)
         {
-            if (evt.pointerType != UnityEngine.UIElements.PointerType.touch)
+            if (evt.pointerType == UnityEngine.UIElements.PointerType.mouse)
             {
                 return;
             }
 
-            using var again = PointerMoveEvent.GetPooled(new Touch
+            var lower = (Vector2)evt.position + Vector2.up;
+            using var again = evt.pointerType == UnityEngine.UIElements.PointerType.pen
+                ? PointerMoveEvent.GetPooled(new PenData { position = lower, penStatus = PenStatus.Contact, pressure = 1f })
+                : PointerMoveEvent.GetPooled(new Touch
+                {
+                    fingerId = evt.pointerId - PointerId.touchPointerIdBase, phase = TouchPhase.Moved, position = lower,
+                    pressure = 1f, maximumPossiblePressure = 1f
+                });
+            looking = true;
+            try
             {
-                fingerId = evt.pointerId - PointerId.touchPointerIdBase, phase = TouchPhase.Moved,
-                position = (Vector2)evt.position + Vector2.up,
-                pressure = 1f, maximumPossiblePressure = 1f
-            });
-            tree.SendEvent(again);
+                tree.SendEvent(again);
+            }
+            finally
+            {
+                looking = false;
+            }
         }
 
         // The finger nearest to its upper edge decides.
