@@ -6,23 +6,23 @@ namespace Shared.Haptics
         /// <summary>The device can vibrate here.</summary>
         bool Supported { get; }
 
+        /// <summary>How long a pulse really runs here, where the motor has its own length for its primitive.</summary>
+        int MillisecondsOf(in HapticPulse pulse) => pulse.Milliseconds;
+
+        /// <summary>How long a pattern really runs here.</summary>
+        int MillisecondsOf(HapticPattern pattern) => pattern.Milliseconds;
+
         /// <param name="scale">How strong, above 0 and at most 1.</param>
         void Play(HapticPrimitive primitive, float scale, int milliseconds);
 
         /// <summary>
-        /// Plays a pattern's pulses as one vibration. An output that doesn't say how gets them one by one, at once: enough
-        /// for a test's.
+        /// Plays a pattern's pulses as one vibration. An output that doesn't say how plays one pulse: the pattern's
+        /// strongest, for the length of them all.
         /// </summary>
         /// <param name="scale">How strong the whole pattern is, above 0 and at most 1.</param>
         void Play(HapticPattern pattern, float scale)
         {
-            foreach (var pulse in pattern.Pulses)
-            {
-                if (pulse.Plays)
-                {
-                    Play(pulse.Primitive, UnityEngine.Mathf.Clamp01(pulse.Strength) * scale, pulse.Milliseconds);
-                }
-            }
+            Play(pattern.Strongest, pattern.Strength * scale, pattern.Milliseconds);
         }
     }
 }

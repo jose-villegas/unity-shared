@@ -7,7 +7,8 @@ namespace Shared.Haptics
     /// Plays a game's pulses at the player's intensity. A pulse's strength is scaled by <see cref="Intensity"/>, so 0
     /// turns haptics off. A pulse weaker than one still running is dropped, so a stream of light ticks never cuts a
     /// heavy knock short; a stronger one replaces it. An urgent one, such as a refusal, replaces whatever runs, and only
-    /// another urgent one cuts it short.
+    /// another urgent one cuts it short. A pulse runs for its length, or for as long as the motor takes if that is more. For
+    /// the main thread only.
     /// </summary>
     public sealed class Haptics
     {
@@ -46,7 +47,7 @@ namespace Shared.Haptics
         public bool Play(in HapticPulse pulse, bool urgent = false)
         {
             var scale = Mathf.Clamp01(pulse.Strength) * intensity;
-            if (!Begin(scale, pulse.Milliseconds, urgent))
+            if (!Begin(scale, pulse.Milliseconds, output.MillisecondsOf(pulse), urgent))
             {
                 return false;
             }
@@ -60,7 +61,7 @@ namespace Shared.Haptics
         /// <returns>Whether the pattern played.</returns>
         public bool Play(HapticPattern pattern, bool urgent = false)
         {
-            if (!Begin(pattern.Strength * intensity, pattern.Milliseconds, urgent))
+            if (!Begin(pattern.Strength * intensity, pattern.Milliseconds, output.MillisecondsOf(pattern), urgent))
             {
                 return false;
             }
@@ -69,7 +70,7 @@ namespace Shared.Haptics
             return true;
         }
 
-        private bool Begin(float scale, int milliseconds, bool urgent)
+        private bool Begin(float scale, int milliseconds, int real, bool urgent)
         {
             if (scale <= 0f || milliseconds <= 0 || !output.Supported)
             {
@@ -82,7 +83,7 @@ namespace Shared.Haptics
                 return false;
             }
 
-            busyUntil = now + milliseconds / 1000.0;
+            busyUntil = now + Math.Max(milliseconds, real) / 1000.0;
             busyScale = scale;
             busyUrgent = urgent;
             return true;

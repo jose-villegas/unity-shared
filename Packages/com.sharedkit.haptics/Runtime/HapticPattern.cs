@@ -39,6 +39,26 @@ namespace Shared.Haptics
             }
         }
 
+        /// <summary>The primitive of its strongest pulse, the first of them if several are.</summary>
+        internal HapticPrimitive Strongest
+        {
+            get
+            {
+                var primitive = HapticPrimitive.Click;
+                var strength = 0f;
+                foreach (var pulse in Pulses)
+                {
+                    if (pulse.Plays && Mathf.Clamp01(pulse.Strength) > strength)
+                    {
+                        strength = Mathf.Clamp01(pulse.Strength);
+                        primitive = pulse.Primitive;
+                    }
+                }
+
+                return primitive;
+            }
+        }
+
         /// <summary>The length of all its pulses together.</summary>
         public int Milliseconds
         {

@@ -122,6 +122,60 @@ namespace Shared.Haptics.Tests
         }
 
         [Test]
+        public void ARefusal_IsNotCutShort_ForAsLongAsTheMotorReallyTakes()
+        {
+            var refusal = new HapticPulse(HapticPrimitive.Thud, 0.8f, 60);
+            output.Real = 300;
+            haptics.Play(refusal, urgent: true);
+
+            now += 0.061;
+            Assert.That(haptics.Play(Press), Is.False);
+
+            now += 0.24;
+            Assert.That(haptics.Play(Press), Is.True);
+
+            now += 1;
+            output.Real = 20;
+            haptics.Play(refusal, urgent: true);
+            now += 0.05;
+            Assert.That(haptics.Play(Press), Is.False, "Not shorter than it asks");
+        }
+
+        [Test]
+        public void APattern_RunsAsLongAsTheMotorReallyTakes()
+        {
+            output.Real = 70;
+            haptics.Play(Press);
+
+            now += 0.069;
+            Assert.That(haptics.Play(Tick), Is.False);
+
+            now += 0.002;
+            Assert.That(haptics.Play(Tick), Is.True);
+        }
+
+        [TestCase(HapticPrimitive.Click, 30)]
+        [TestCase(HapticPrimitive.Thud, 31)]
+        [TestCase(HapticPrimitive.Spin, 31)]
+        [TestCase(HapticPrimitive.QuickRise, 30)]
+        [TestCase(HapticPrimitive.SlowRise, 30)]
+        [TestCase(HapticPrimitive.QuickFall, 30)]
+        [TestCase(HapticPrimitive.Tick, 30)]
+        [TestCase(HapticPrimitive.LowTick, 31)]
+        public void Android_KnowsAPrimitive_FromItsOwnVersionOn(HapticPrimitive primitive, int first)
+        {
+            Assert.That(AndroidPrimitives.Knows(first - 1, primitive), Is.False);
+            Assert.That(AndroidPrimitives.Knows(first, primitive), Is.True);
+        }
+
+        [Test]
+        public void Android_KnowsNoBlastOrSwell()
+        {
+            Assert.That(AndroidPrimitives.Knows(99, HapticPrimitive.Blast), Is.False);
+            Assert.That(AndroidPrimitives.Knows(99, HapticPrimitive.Swell), Is.False);
+        }
+
+        [Test]
         public void AnUrgentPulse_StaysSilentAtIntensityZero()
         {
             haptics.Intensity = 0f;
@@ -139,7 +193,8 @@ namespace Shared.Haptics.Tests
 
             Assert.That(output.Patterns, Is.EqualTo(new[] { (Press, 0.5f) }), "In one call");
             ((IHapticsOutput)new PlainOutput(output)).Play(Press, 0.5f);
-            Assert.That(output.Played, Is.EqualTo(new[] { (HapticPrimitive.LowTick, 0.5f, 14), (HapticPrimitive.Click, 0.2f, 20) }));
+            Assert.That(output.Played, Is.EqualTo(new[] { (HapticPrimitive.LowTick, 0.5f, 34) }), "The strongest, for all of it");
+            Assert.That(((IHapticsOutput)new PlainOutput(output)).MillisecondsOf(Press), Is.EqualTo(34));
         }
 
         [Test]
@@ -252,10 +307,17 @@ namespace Shared.Haptics.Tests
 
             public bool Supported { get; set; }
 
+            // How long the motor takes for anything; 0 as long as it is asked to.
+            public int Real { get; set; }
+
             public void Play(HapticPrimitive primitive, float scale, int milliseconds)
             {
                 Played.Add((primitive, scale, milliseconds));
             }
+
+            public int MillisecondsOf(in HapticPulse pulse) => Real > 0 ? Real : pulse.Milliseconds;
+
+            public int MillisecondsOf(HapticPattern pattern) => Real > 0 ? Real : pattern.Milliseconds;
 
             public void Play(HapticPattern pattern, float scale)
             {

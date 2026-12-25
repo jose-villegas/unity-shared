@@ -13,7 +13,7 @@ namespace Shared.Haptics
         [Range(0f, 1f)] public float Strength;
 
         [Tooltip("How long it lasts: a blast's or a swell's length, the plain vibration's where the phone has no " +
-            "primitives, and the time a weaker pulse can't cut it short.")]
+            "primitives, and the least time a weaker pulse can't cut it short.")]
         [Min(0)] public int Milliseconds;
 
         public HapticPulse(HapticPrimitive primitive, float strength, int milliseconds)
