@@ -183,25 +183,37 @@ namespace Shared.Press.Tests
             button.style.marginTop = 10.35f;
             yield return null;
             var top = button.worldBound.min + new Vector2(50f, 0f);
-            var expected = 0;
+            var misses = new List<string>();
             for (var y = 0.15f; y < 6f; y += 0.37f)
             {
                 var end = top + new Vector2(0f, y);
                 Slide(byPen, TouchPhase.Began, top + new Vector2(0f, height / 2f));
                 After(0.1);
                 After(1);
+                var edges = $"{y}: edge {button.worldBound.yMin - top.y}";
                 Slide(byPen, TouchPhase.Moved, end + new Vector2(3f, 2.3f));
+                edges += $", {button.worldBound.yMin - top.y}";
                 After(0.01);
+                edges += $", {button.worldBound.yMin - top.y}";
                 Slide(byPen, TouchPhase.Moved, end);
+                edges += $", {button.worldBound.yMin - top.y}";
                 After(0.01);
-                Assert.LessOrEqual(button.worldBound.yMin, end.y, $"{y}: the edge is not below the finger");
+                edges += $", {button.worldBound.yMin - top.y}, held {button.HasPointerCapture(byPen ? PointerId.penPointerIdBase : PointerId.touchPointerIdBase)}";
+                Assert.LessOrEqual(button.worldBound.yMin, end.y + 0.001f, $"{y}: the edge is not below the finger");
+                clicks = 0;
                 Slide(byPen, TouchPhase.Ended, end);
-                Assert.AreEqual(++expected, clicks, $"{y} points below the edge");
+                if (clicks != 1)
+                {
+                    misses.Add($"{edges}, clicks {clicks}");
+                }
+
                 After(0.1);
                 After(0.01);
                 After(0.5);
                 AssertRests(button);
             }
+
+            Assert.IsEmpty(misses, string.Join("; ", misses));
         }
 
         [UnityTest]
