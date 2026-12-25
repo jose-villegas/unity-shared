@@ -22,5 +22,7 @@ namespace Shared.Haptics
             Strength = strength;
             Milliseconds = milliseconds;
         }
+
+        internal readonly bool Plays => Strength > 0f && Milliseconds > 0;
     }
 }

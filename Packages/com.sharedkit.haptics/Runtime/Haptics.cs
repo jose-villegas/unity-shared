@@ -6,7 +6,8 @@ namespace Shared.Haptics
     /// <summary>
     /// Plays a game's pulses at the player's intensity. A pulse's strength is scaled by <see cref="Intensity"/>, so 0
     /// turns haptics off. A pulse weaker than one still running is dropped, so a stream of light ticks never cuts a
-    /// heavy knock short; a stronger one replaces it.
+    /// heavy knock short; a stronger one replaces it. An urgent one, such as a refusal, replaces whatever runs, and only
+    /// another urgent one cuts it short.
     /// </summary>
     public sealed class Haptics
     {
@@ -15,6 +16,7 @@ namespace Shared.Haptics
         private float intensity = 1f;
         private double busyUntil = double.NegativeInfinity;
         private float busyScale;
+        private bool busyUrgent;
 
         /// <summary>Haptics on this device, timed by the real time since startup.</summary>
         public Haptics()
@@ -39,24 +41,50 @@ namespace Shared.Haptics
             set => intensity = Mathf.Clamp01(value);
         }
 
+        /// <param name="urgent">It plays whatever is running, however strong, and no other pulse cuts it short.</param>
         /// <returns>Whether the pulse played.</returns>
-        public bool Play(in HapticPulse pulse)
+        public bool Play(in HapticPulse pulse, bool urgent = false)
         {
             var scale = Mathf.Clamp01(pulse.Strength) * intensity;
-            if (scale <= 0f || pulse.Milliseconds <= 0 || !output.Supported)
+            if (!Begin(scale, pulse.Milliseconds, urgent))
+            {
+                return false;
+            }
+
+            output.Play(pulse.Primitive, scale, pulse.Milliseconds);
+            return true;
+        }
+
+        /// <summary>Plays the pattern's pulses as one, as strong as its strongest when others run.</summary>
+        /// <param name="urgent">It plays whatever is running, however strong, and no other pulse cuts it short.</param>
+        /// <returns>Whether the pattern played.</returns>
+        public bool Play(HapticPattern pattern, bool urgent = false)
+        {
+            if (!Begin(pattern.Strength * intensity, pattern.Milliseconds, urgent))
+            {
+                return false;
+            }
+
+            output.Play(pattern, intensity);
+            return true;
+        }
+
+        private bool Begin(float scale, int milliseconds, bool urgent)
+        {
+            if (scale <= 0f || milliseconds <= 0 || !output.Supported)
             {
                 return false;
             }
 
             var now = clock();
-            if (now < busyUntil && scale < busyScale)
+            if (now < busyUntil && !urgent && (busyUrgent || scale < busyScale))
             {
                 return false;
             }
 
-            busyUntil = now + pulse.Milliseconds / 1000.0;
+            busyUntil = now + milliseconds / 1000.0;
             busyScale = scale;
-            output.Play(pulse.Primitive, scale, pulse.Milliseconds);
+            busyUrgent = urgent;
             return true;
         }
     }
