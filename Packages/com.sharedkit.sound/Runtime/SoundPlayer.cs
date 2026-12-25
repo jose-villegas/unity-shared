@@ -352,7 +352,7 @@ namespace Shared.Sound
         {
             if (failed.Add(clip.GetEntityId()))
             {
-                SoundLog.LogWarn("The clip " + clip.name + " couldn't be loaded, so it is silent.");
+                SoundLog.Log.Warn("The clip " + clip.name + " couldn't be loaded, so it is silent.");
             }
         }
 
@@ -516,7 +516,7 @@ namespace Shared.Sound
 
             if (!string.IsNullOrEmpty(group) && unknown.Add(group))
             {
-                SoundLog.LogWarn("There is no group " + group + ": " + groups[0] + " is used instead.");
+                SoundLog.Log.Warn("There is no group " + group + ": " + groups[0] + " is used instead.");
             }
 
             return 0;

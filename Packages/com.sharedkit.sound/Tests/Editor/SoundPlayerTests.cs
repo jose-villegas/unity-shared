@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using NUnit.Framework;
+using Shared.Logging;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -17,15 +18,15 @@ namespace Shared.Sound.Tests
         private const int Voices = 4;
 
         private readonly List<string> warnings = new();
-        private Action<string> warn;
+        private Action<string, LogType, string> write;
         private Store store;
         private SoundPlayer player;
 
         protected override void SetUp()
         {
             warnings.Clear();
-            warn = SoundLog.Warn;
-            SoundLog.Warn = warnings.Add;
+            write = PackageLog.Write;
+            PackageLog.Write = (_, _, message) => warnings.Add(message);
             store = new Store();
             player = new SoundPlayer(Voices, store, "Effects", "Ambience");
         }
@@ -33,7 +34,7 @@ namespace Shared.Sound.Tests
         protected override void TearDown()
         {
             player.Dispose();
-            SoundLog.Warn = warn;
+            PackageLog.Write = write;
         }
 
         [Test]
@@ -968,7 +969,7 @@ namespace Shared.Sound.Tests
             player.LoadState = asked => asked == clip ? state : AudioDataLoadState.Loaded;
             var failed = player.Play(Loop(clip));
             var fallback = SoundHandle.None;
-            SoundLog.Warn = _ =>
+            PackageLog.Write = (_, _, _) =>
             {
                 if (stops)
                 {
@@ -993,7 +994,7 @@ namespace Shared.Sound.Tests
             var loop = Loop(Clip());
             loop.Group = "Efects";
             var first = SoundHandle.None;
-            SoundLog.Warn = _ => first = player.Play(loop);
+            PackageLog.Write = (_, _, _) => first = player.Play(loop);
 
             var second = player.Play(loop);
 
@@ -1003,9 +1004,20 @@ namespace Shared.Sound.Tests
         }
 
         [Test]
+        public void AWarning_GoesOutUnderThePackagesName()
+        {
+            var lines = new List<(string, LogType)>();
+            PackageLog.Write = (package, type, _) => lines.Add((package, type));
+
+            player.Play(new Sound { Clip = Clip(), Group = "Efects" });
+
+            CollectionAssert.AreEqual(new[] { ("Sound", LogType.Warning) }, lines);
+        }
+
+        [Test]
         public void APlayerDisposedWhileWarning_PlaysNothing()
         {
-            SoundLog.Warn = _ => player.Dispose();
+            PackageLog.Write = (_, _, _) => player.Dispose();
 
             var handle = player.Play(new Sound { Clip = Clip(), Group = "Efects" });
 
