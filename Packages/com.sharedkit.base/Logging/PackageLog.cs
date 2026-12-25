@@ -33,23 +33,27 @@ namespace Shared.Logging
         public static Action<string, LogType, string> Write { get; set; } = WriteToConsole;
 
         /// <summary>What happened, for following a run.</summary>
+        [HideInCallstack]
         public void Info(string message)
         {
             Write?.Invoke(_package, LogType.Log, message);
         }
 
         /// <summary>Something failed or is missing, and was handled.</summary>
+        [HideInCallstack]
         public void Warn(string message)
         {
             Write?.Invoke(_package, LogType.Warning, message);
         }
 
         /// <summary>Something is wrong and needs to be put right.</summary>
+        [HideInCallstack]
         public void Error(string message)
         {
             Write?.Invoke(_package, LogType.Error, message);
         }
 
+        [HideInCallstack]
         private static void WriteToConsole(string package, LogType type, string message)
         {
             Debug.unityLogger.Log(type, "[" + package + "] " + message);

@@ -32,7 +32,7 @@ namespace Shared.Base.Tests
         public void ByDefault_EachLevelGoesToTheConsoleUnderThePackagesName()
         {
             // A project that runs these tests may have set a hook of its own before them.
-            Assume.That(PackageLog.Write.Method.DeclaringType, Is.EqualTo(typeof(PackageLog)));
+            Assume.That(PackageLog.Write?.Method.DeclaringType, Is.EqualTo(typeof(PackageLog)));
             LogAssert.Expect(LogType.Log, "[Sound] started");
             LogAssert.Expect(LogType.Warning, "[Sound] a clip is missing");
             LogAssert.Expect(LogType.Error, "[Sound] a table is broken");
