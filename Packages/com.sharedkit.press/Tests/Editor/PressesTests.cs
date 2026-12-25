@@ -176,6 +176,47 @@ namespace Shared.Press.Tests
         }
 
         [UnityTest]
+        public IEnumerator ASlideToTheTopEdge_StillClicks_WhereverItEnds([Values] bool byPen, [Values(40f, 37.3f, 28.6f)] float height)
+        {
+            var button = Add();
+            button.style.height = height;
+            button.style.marginTop = 10.35f;
+            yield return null;
+            var top = button.worldBound.min + new Vector2(50f, 0f);
+            var misses = new List<string>();
+            for (var y = 0.15f; y < 6f; y += 0.37f)
+            {
+                var end = top + new Vector2(0f, y);
+                Slide(byPen, TouchPhase.Began, top + new Vector2(0f, height / 2f));
+                After(0.1);
+                After(1);
+                var edges = $"{y}: edge {button.worldBound.yMin - top.y}";
+                Slide(byPen, TouchPhase.Moved, end + new Vector2(3f, 2.3f));
+                edges += $", {button.worldBound.yMin - top.y}";
+                After(0.01);
+                edges += $", {button.worldBound.yMin - top.y}";
+                Slide(byPen, TouchPhase.Moved, end);
+                edges += $", {button.worldBound.yMin - top.y}";
+                After(0.01);
+                edges += $", {button.worldBound.yMin - top.y}, held {button.HasPointerCapture(byPen ? PointerId.penPointerIdBase : PointerId.touchPointerIdBase)}";
+                Assert.LessOrEqual(button.worldBound.yMin, end.y + 0.001f, $"{y}: the edge is not below the finger");
+                clicks = 0;
+                Slide(byPen, TouchPhase.Ended, end);
+                if (clicks != 1)
+                {
+                    misses.Add($"{edges}, clicks {clicks}");
+                }
+
+                After(0.1);
+                After(0.01);
+                After(0.5);
+                AssertRests(button);
+            }
+
+            Assert.IsEmpty(misses, string.Join("; ", misses));
+        }
+
+        [UnityTest]
         public IEnumerator AButtonAsWideAsItsWords_KeepsItsPlace_AndNothingIsLaidOutAgain()
         {
             var row = new VisualElement();
@@ -591,6 +632,59 @@ namespace Shared.Press.Tests
         }
 
         [UnityTest]
+        public IEnumerator ALanding_HasTheCornersOfThePanel([Values(20f, 8f)] float round)
+        {
+            var screen = Screen();
+            var panel = Panel(40f);
+            panel.style.marginTop = panel.style.marginLeft = 20f;
+            panel.style.backgroundColor = Color.red;
+            panel.style.borderBottomWidth = 12f;
+            // Its sides too, as the corners take their colour.
+            panel.style.borderBottomColor = panel.style.borderLeftColor = panel.style.borderRightColor = Color.green;
+            panel.style.borderTopLeftRadius = panel.style.borderTopRightRadius = round;
+            panel.style.borderBottomLeftRadius = panel.style.borderBottomRightRadius = round;
+            yield return Frames();
+            var rest = Read(screen);
+            presses.Land(panel, new LandFeel(), Growth.Up);
+            yield return Frames();
+            var first = Read(screen);
+            // Rims are smoothed in two ways, but no point has the other colour.
+            for (var y = 18; y < 62; y++)
+            {
+                for (var x = 18; x < 258; x++)
+                {
+                    var point = new Vector2Int(x, y);
+                    var (was, landed) = (At(rest, point), At(first, point));
+                    Assert.Less(Mathf.Max(Mathf.Abs(was.r - landed.r), Mathf.Abs(was.g - landed.g)), 160, $"{point}: {was} is {landed}");
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ALanding_TakesTheColoursOfNow_AlsoNone()
+        {
+            var screen = Screen();
+            var panel = Panel(100f);
+            panel.style.backgroundColor = Color.red;
+            yield return Frames();
+            presses.Land(panel, new LandFeel(), Growth.Up);
+            After(1);
+            panel.style.backgroundColor = Color.clear;
+            yield return Frames();
+            presses.Land(panel, new LandFeel(), Growth.Up);
+            yield return Frames();
+            Assert.AreEqual(0, At(Read(screen), new Vector2Int(118, 50)).r, "clear before it lands");
+            After(1);
+            panel.style.backgroundColor = Color.red;
+            presses.Land(panel, new LandFeel(), Growth.Up);
+            After(0.01);
+            panel.style.backgroundColor = Color.clear;
+            After(0.01);
+            After(1);
+            Assert.AreEqual(Color.clear, panel.style.backgroundColor.value, "made clear while it lands");
+        }
+
+        [UnityTest]
         public IEnumerator ALanding_StartedAgain_GoesOnFromWhereItIs_AndKeepsAColourTheGameGivesIt()
         {
             var panel = Panel(200f);
@@ -608,7 +702,7 @@ namespace Shared.Press.Tests
             Assert.AreEqual(before, landing.Bend(top).y, 0.01f);
             panel.style.backgroundColor = Color.blue;
             landing.Tick(0.25);
-            Assert.AreEqual(Color.clear, panel.style.backgroundColor.value);
+            Assert.AreEqual(0f, panel.style.backgroundColor.value.a);
             landing.Tick(2);
             Assert.AreEqual(Color.blue, panel.style.backgroundColor.value);
             landing.Start(how, Growth.Up, 3);
@@ -911,7 +1005,7 @@ namespace Shared.Press.Tests
             {
                 presses.Land(panel, new LandFeel(), Growth.Up);
                 After(0.05);
-                Assert.AreEqual(Color.clear, panel.style.backgroundColor.value, "drawn bent instead");
+                Assert.AreEqual(0f, panel.style.backgroundColor.value.a, "drawn bent instead");
                 yield return null;
                 presses.Land(panel, new LandFeel(), Growth.Up);
                 After(0.05);
@@ -1106,6 +1200,23 @@ namespace Shared.Press.Tests
 
             var mouse = Mouse(down ? EventType.MouseDown : EventType.MouseUp, position);
             Send(down ? PointerDownEvent.GetPooled(mouse) : PointerUpEvent.GetPooled(mouse));
+        }
+
+        private void Slide(bool byPen, TouchPhase phase, Vector2 position)
+        {
+            var touch = new Touch { position = position, phase = phase };
+            var pen = new PenData
+            {
+                position = position, pressure = 1f, penStatus = PenStatus.Contact,
+                contactType = phase == TouchPhase.Began ? PenEventType.PenDown
+                    : phase == TouchPhase.Ended ? PenEventType.PenUp : PenEventType.NoContact
+            };
+            Send(phase switch
+            {
+                TouchPhase.Began => byPen ? PointerDownEvent.GetPooled(pen) : PointerDownEvent.GetPooled(touch),
+                TouchPhase.Moved => byPen ? PointerMoveEvent.GetPooled(pen) : PointerMoveEvent.GetPooled(touch),
+                _ => (EventBase)(byPen ? PointerUpEvent.GetPooled(pen) : PointerUpEvent.GetPooled(touch))
+            });
         }
 
         private T Make<T>(T item) where T : Object

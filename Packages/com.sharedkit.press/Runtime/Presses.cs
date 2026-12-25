@@ -355,6 +355,14 @@ namespace Shared.Press
                 return;
             }
 
+            // The extra move of LookAgain is not where the finger is. Unity delivers it only after the present event.
+            if (finger.Extra == (Vector2)evt.position)
+            {
+                return;
+            }
+
+            finger.Extra = null;
+
             if (finger.Slides && ((Vector2)evt.position - finger.Start).sqrMagnitude > feel.SlideReach * feel.SlideReach)
             {
                 Drop(evt.pointerId);
@@ -393,21 +401,24 @@ namespace Shared.Press
             }
         }
 
-        // Unity has just looked for what is under the finger, found nothing there, and for a touch keeps to that until the
-        // finger is on another point: lifted here, it would lose the click. One more move, a point lower, makes it look.
+        // Unity has just looked for what is under the finger, found nothing there, and for all but a mouse keeps to that until
+        // it is on another point: lifted here, it would lose the click. One more move, a point lower, makes it look.
         private void LookAgain(PointerMoveEvent evt)
         {
-            if (evt.pointerType != UnityEngine.UIElements.PointerType.touch)
+            if (evt.pointerType == UnityEngine.UIElements.PointerType.mouse)
             {
                 return;
             }
 
-            using var again = PointerMoveEvent.GetPooled(new Touch
-            {
-                fingerId = evt.pointerId - PointerId.touchPointerIdBase, phase = TouchPhase.Moved,
-                position = (Vector2)evt.position + Vector2.up,
-                pressure = 1f, maximumPossiblePressure = 1f
-            });
+            var lower = (Vector2)evt.position + Vector2.up;
+            using var again = evt.pointerType == UnityEngine.UIElements.PointerType.pen
+                ? PointerMoveEvent.GetPooled(new PenData { position = lower, penStatus = PenStatus.Contact, pressure = 1f })
+                : PointerMoveEvent.GetPooled(new Touch
+                {
+                    fingerId = evt.pointerId - PointerId.touchPointerIdBase, phase = TouchPhase.Moved, position = lower,
+                    pressure = 1f, maximumPossiblePressure = 1f
+                });
+            fingers[evt.pointerId].Extra = lower;
             tree.SendEvent(again);
         }
 
@@ -659,6 +670,7 @@ namespace Shared.Press
             internal bool Inside;
             internal bool Slides;
             internal bool Waiting;
+            internal Vector2? Extra;
         }
     }
 }
