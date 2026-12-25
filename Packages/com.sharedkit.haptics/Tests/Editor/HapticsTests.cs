@@ -9,6 +9,8 @@ namespace Shared.Haptics.Tests
     {
         private static readonly HapticPulse Knock = new(HapticPrimitive.Thud, 1f, 100);
         private static readonly HapticPulse Tick = new(HapticPrimitive.Tick, 0.4f, 10);
+        private static readonly HapticPattern Press = new(new HapticPulse(HapticPrimitive.LowTick, 1f, 14),
+            new HapticPulse(HapticPrimitive.Click, 0.4f, 20));
 
         private FakeOutput output;
         private double now;
@@ -105,6 +107,150 @@ namespace Shared.Haptics.Tests
         }
 
         [Test]
+        public void AnUrgentPulse_ReplacesAStrongerOne_AndIsNotCutShort()
+        {
+            var refusal = new HapticPulse(HapticPrimitive.Thud, 0.8f, 60);
+            haptics.Play(Press);
+
+            Assert.That(haptics.Play(refusal), Is.False, "Weaker than the press");
+            Assert.That(haptics.Play(refusal, urgent: true), Is.True);
+            Assert.That(haptics.Play(Press), Is.False, "Stronger, but not urgent");
+            Assert.That(haptics.Play(refusal, urgent: true), Is.True, "Refused again");
+
+            now += 0.061;
+            Assert.That(haptics.Play(Press), Is.True, "Once it ends");
+        }
+
+        [Test]
+        public void ARefusal_IsNotCutShort_ForAsLongAsTheMotorReallyTakes()
+        {
+            var refusal = new HapticPulse(HapticPrimitive.Thud, 0.8f, 60);
+            output.Real = 300;
+            haptics.Play(refusal, urgent: true);
+
+            now += 0.061;
+            Assert.That(haptics.Play(Press), Is.False);
+
+            now += 0.24;
+            Assert.That(haptics.Play(Press), Is.True);
+
+            now += 1;
+            output.Real = 20;
+            haptics.Play(refusal, urgent: true);
+            now += 0.05;
+            Assert.That(haptics.Play(Press), Is.False, "Not shorter than it asks");
+        }
+
+        [Test]
+        public void APattern_RunsAsLongAsTheMotorReallyTakes()
+        {
+            output.Real = 70;
+            haptics.Play(Press);
+
+            now += 0.069;
+            Assert.That(haptics.Play(Tick), Is.False);
+
+            now += 0.002;
+            Assert.That(haptics.Play(Tick), Is.True);
+        }
+
+        [TestCase(HapticPrimitive.Click, 30)]
+        [TestCase(HapticPrimitive.Thud, 31)]
+        [TestCase(HapticPrimitive.Spin, 31)]
+        [TestCase(HapticPrimitive.QuickRise, 30)]
+        [TestCase(HapticPrimitive.SlowRise, 30)]
+        [TestCase(HapticPrimitive.QuickFall, 30)]
+        [TestCase(HapticPrimitive.Tick, 30)]
+        [TestCase(HapticPrimitive.LowTick, 31)]
+        public void Android_KnowsAPrimitive_FromItsOwnVersionOn(HapticPrimitive primitive, int first)
+        {
+            Assert.That(AndroidPrimitives.Knows(first - 1, primitive), Is.False);
+            Assert.That(AndroidPrimitives.Knows(first, primitive), Is.True);
+        }
+
+        [Test]
+        public void Android_KnowsNoBlastOrSwell()
+        {
+            Assert.That(AndroidPrimitives.Knows(99, HapticPrimitive.Blast), Is.False);
+            Assert.That(AndroidPrimitives.Knows(99, HapticPrimitive.Swell), Is.False);
+        }
+
+        [Test]
+        public void AnUrgentPulse_StaysSilentAtIntensityZero()
+        {
+            haptics.Intensity = 0f;
+
+            Assert.That(haptics.Play(Knock, urgent: true), Is.False);
+            Assert.That(output.Played, Is.Empty);
+        }
+
+        [Test]
+        public void APattern_PlaysItsPulsesInOrder_TimesTheIntensity()
+        {
+            haptics.Intensity = 0.5f;
+
+            Assert.That(haptics.Play(Press), Is.True);
+
+            Assert.That(output.Patterns, Is.EqualTo(new[] { (Press, 0.5f) }), "In one call");
+            ((IHapticsOutput)new PlainOutput(output)).Play(Press, 0.5f);
+            Assert.That(output.Played, Is.EqualTo(new[] { (HapticPrimitive.LowTick, 0.5f, 34) }), "The strongest, for all of it");
+            Assert.That(((IHapticsOutput)new PlainOutput(output)).MillisecondsOf(Press), Is.EqualTo(34));
+        }
+
+        [Test]
+        public void APattern_RunsAsLongAsItsPulsesTogether_AsStrongAsItsStrongest()
+        {
+            haptics.Play(Press);
+
+            now += 0.03;
+            Assert.That(haptics.Play(new HapticPulse(HapticPrimitive.Thud, 0.9f, 50)), Is.False);
+
+            now += 0.005;
+            Assert.That(haptics.Play(new HapticPulse(HapticPrimitive.Thud, 0.9f, 50)), Is.True);
+        }
+
+        [Test]
+        public void APatternWithNothingToPlay_PlaysNothing()
+        {
+            Assert.That(haptics.Play(new HapticPattern()), Is.False);
+            Assert.That(haptics.Play(new HapticPattern(new HapticPulse(HapticPrimitive.Click, 0f, 20),
+                new HapticPulse(HapticPrimitive.Click, 1f, 0))), Is.False);
+            Assert.That(output.Patterns, Is.Empty);
+        }
+
+        [Test]
+        public void APatternAsAWaveform_KeepsEachPulsesLengthAndStrength()
+        {
+            var pattern = new HapticPattern(new HapticPulse(HapticPrimitive.LowTick, 1f, 14), new HapticPulse(HapticPrimitive.Click, 0f, 20),
+                new HapticPulse(HapticPrimitive.Click, 0.4f, 20), new HapticPulse(HapticPrimitive.Swell, 1f, 50));
+
+            PatternWaveform.Build(pattern, 0.5f, out var timings, out var amplitudes);
+
+            Assert.That(timings, Is.EqualTo(new long[] { 14, 20, 25, 25 }));
+            Assert.That(amplitudes, Is.EqualTo(new[] { 128, 51, 64, 128 }));
+        }
+
+        [Test]
+        public void APatternOnAMotorWithOneStrength_IsShorterWhereItIsWeaker()
+        {
+            Assert.That(Press.ShortenedMilliseconds(1f), Is.EqualTo(22));
+            Assert.That(Press.ShortenedMilliseconds(0.5f), Is.EqualTo(11));
+            Assert.That(Press.ShortenedMilliseconds(0.001f), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Playing_AllocatesNothing()
+        {
+            var silent = new Haptics(new SilentHapticsOutput(true), () => 0.0);
+
+            Assert.That(() =>
+            {
+                silent.Play(Press);
+                silent.Play(Knock, urgent: true);
+            }, UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not));
+        }
+
+        [Test]
         public void ABlast_LastsItsWholeLength_StrongAtFirst_ThenFades()
         {
             ShapedWaveform.Build(HapticPrimitive.Blast, 0.8f, 500, out var timings, out var amplitudes);
@@ -157,11 +303,43 @@ namespace Shared.Haptics.Tests
         {
             public readonly List<(HapticPrimitive Primitive, float Scale, int Milliseconds)> Played = new();
 
+            public readonly List<(HapticPattern Pattern, float Scale)> Patterns = new();
+
             public bool Supported { get; set; }
+
+            // How long the motor takes for anything; 0 as long as it is asked to.
+            public int Real { get; set; }
 
             public void Play(HapticPrimitive primitive, float scale, int milliseconds)
             {
                 Played.Add((primitive, scale, milliseconds));
+            }
+
+            public int MillisecondsOf(in HapticPulse pulse) => Real > 0 ? Real : pulse.Milliseconds;
+
+            public int MillisecondsOf(HapticPattern pattern) => Real > 0 ? Real : pattern.Milliseconds;
+
+            public void Play(HapticPattern pattern, float scale)
+            {
+                Patterns.Add((pattern, scale));
+            }
+        }
+
+        // One that says nothing about patterns.
+        private sealed class PlainOutput : IHapticsOutput
+        {
+            private readonly FakeOutput into;
+
+            public PlainOutput(FakeOutput into)
+            {
+                this.into = into;
+            }
+
+            public bool Supported => true;
+
+            public void Play(HapticPrimitive primitive, float scale, int milliseconds)
+            {
+                into.Play(primitive, scale, milliseconds);
             }
         }
     }

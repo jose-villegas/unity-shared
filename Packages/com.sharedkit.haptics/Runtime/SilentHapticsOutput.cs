@@ -13,5 +13,9 @@ namespace Shared.Haptics
         public void Play(HapticPrimitive primitive, float scale, int milliseconds)
         {
         }
+
+        public void Play(HapticPattern pattern, float scale)
+        {
+        }
     }
 }

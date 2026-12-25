@@ -26,6 +26,11 @@ namespace Shared.Haptics
             }
         }
 
+        public void Play(HapticPattern pattern, float scale)
+        {
+            SharedKitHaptics_Vibrate(pattern.ShortenedMilliseconds(scale));
+        }
+
         [DllImport("__Internal")]
         private static extern int SharedKitHaptics_Supported();
 
