@@ -21,7 +21,7 @@ namespace Shared.Press
     /// a control moves, as only its scale changes. Make one for each root, after the game's own callbacks on that root,
     /// and none for a root inside another.
     /// </summary>
-    public sealed class Presses : IDisposable
+    public sealed partial class Presses : IDisposable
     {
         /// <summary>Makes any other element give way.</summary>
         public const string PressClass = "press";
@@ -51,6 +51,7 @@ namespace Shared.Press
         private readonly IVisualElementScheduledItem timer;
         private VisualElement tree;
         private Press latest;
+        private LockedTap lockedTap;
         private bool disposed;
 
         /// <param name="off">How a disabled control gives way; null leaves it as it is.</param>
@@ -80,6 +81,34 @@ namespace Shared.Press
         /// finger has rested or tapped, so sliding the list reports nothing.
         /// </summary>
         public event Action<VisualElement, PressSource> Pressed;
+
+        /// <summary>
+        /// A pointer completed a short tap on a disabled control. This is separate from activating the control
+        /// and does not require a disabled press animation.
+        /// </summary>
+        public event Action<VisualElement, PressSource> Locked
+        {
+            add
+            {
+                if (!disposed && value != null)
+                {
+                    lockedTap ??= new LockedTap(root, feel, clock);
+                    lockedTap.Report += value;
+                }
+            }
+            remove
+            {
+                if (lockedTap != null)
+                {
+                    lockedTap.Report -= value;
+                    if (lockedTap.Report == null)
+                    {
+                        lockedTap.Clear();
+                        lockedTap = null;
+                    }
+                }
+            }
+        }
 
         /// <summary>
         /// How far in a control is, each frame it moves: 0 at rest, 1 all the way, a little more while held. For a game that
@@ -119,6 +148,7 @@ namespace Shared.Press
             presses.Clear();
             landings.Clear();
             Pressed = null;
+            lockedTap = null;
             Moved = null;
         }
 
@@ -175,6 +205,7 @@ namespace Shared.Press
         /// <summary>Every control is back in its shape at once, whatever fingers are on it.</summary>
         public void LetGo()
         {
+            lockedTap?.Clear();
             Array.Clear(fingers, 0, fingers.Length);
             // One by one, as the game hears of each and may remove others.
             while (moving.Count > 0)
@@ -207,6 +238,7 @@ namespace Shared.Press
             }
 
             var now = clock();
+            lockedTap?.Check(now);
             for (var i = 0; i < fingers.Length; i++)
             {
                 if (fingers[i].Press == null)
@@ -215,7 +247,7 @@ namespace Shared.Press
                 }
 
                 // A moving list that a tap stops takes the finger before its card hears of it.
-                if (root.panel?.GetCapturingElement(i) is VisualElement taker && !Holds(fingers[i].Press.Element, taker))
+                if (CapturedElsewhere(root.panel, fingers[i].Press.Element, i))
                 {
                     Drop(i);
                 }
@@ -250,7 +282,7 @@ namespace Shared.Press
                 }
             }
 
-            if (!Moving && !AnyFinger())
+            if (!Moving && !AnyFinger() && lockedTap?.Control == null)
             {
                 timer.Pause();
             }
@@ -286,6 +318,11 @@ namespace Shared.Press
         private static bool Holds(VisualElement element, VisualElement other)
         {
             return other == element || element.Contains(other);
+        }
+
+        private static bool CapturedElsewhere(IPanel panel, VisualElement element, int pointer)
+        {
+            return panel?.GetCapturingElement(pointer) is VisualElement taker && !Holds(element, taker);
         }
 
         private static bool IsSlider(VisualElement element)
@@ -328,16 +365,22 @@ namespace Shared.Press
 
             Drop(evt.pointerId);
             var element = Find(evt.target as VisualElement);
+            var trackingLocked = lockedTap?.Begin(element, evt) == true;
             var press = element == null ? null : Down(element, evt.position);
             if (press == null)
             {
+                if (trackingLocked)
+                {
+                    timer.Resume();
+                }
+
                 return;
             }
 
             fingers[evt.pointerId] = new Finger
             {
                 Press = press, Start = evt.position, Position = evt.position, Since = clock(),
-                Source = SourceOf(evt), Inside = true, Waiting = true,
+                Source = SourceOf(evt), Inside = true, Waiting = !trackingLocked,
                 Slides = !IsSlider(element) && Slides(element)
             };
             press.Room = RoomOf(press);
@@ -347,11 +390,17 @@ namespace Shared.Press
             }
         }
 
+        private static bool Slid(Vector2 start, Vector2 position, float reach)
+        {
+            return (position - start).sqrMagnitude > reach * reach;
+        }
+
         private void Follow(PointerMoveEvent evt)
         {
             ref var finger = ref fingers[evt.pointerId];
             if (finger.Press == null)
             {
+                lockedTap?.Follow(evt);
                 return;
             }
 
@@ -363,7 +412,7 @@ namespace Shared.Press
 
             finger.Extra = null;
 
-            if (finger.Slides && ((Vector2)evt.position - finger.Start).sqrMagnitude > feel.SlideReach * feel.SlideReach)
+            if (finger.Slides && Slid(finger.Start, evt.position, feel.SlideReach))
             {
                 Drop(evt.pointerId);
                 return;
@@ -371,7 +420,9 @@ namespace Shared.Press
 
             // A slider follows the finger wherever it goes.
             var element = finger.Press.Element;
-            var inside = IsSlider(element) || IsOver(element, evt.position);
+            var slider = IsSlider(element);
+            var inside = slider || IsOver(element, evt.position);
+            lockedTap?.Follow(evt, slider ? null : inside);
             finger.Position = evt.position;
             if (inside != finger.Inside)
             {
@@ -439,18 +490,22 @@ namespace Shared.Press
 
         private void Lift(PointerUpEvent evt)
         {
+            var lockedControl = lockedTap?.Release(evt);
             var finger = fingers[evt.pointerId];
-            if (finger.Press == null)
+            if (finger.Press != null)
             {
-                return;
+                if (finger.Inside && finger.Waiting)
+                {
+                    Report(evt.pointerId);
+                }
+
+                Drop(evt.pointerId);
             }
 
-            if (finger.Inside && finger.Waiting)
+            if (lockedControl != null)
             {
-                Report(evt.pointerId);
+                lockedTap?.Report?.Invoke(lockedControl, SourceOf(evt));
             }
-
-            Drop(evt.pointerId);
         }
 
         private void Cancel(PointerCancelEvent evt)
@@ -461,7 +516,7 @@ namespace Shared.Press
         // A list that starts to slide takes the finger, and so may the game: the control loses it, or never had it.
         private void Lose(PointerCaptureOutEvent evt)
         {
-            var element = fingers[evt.pointerId].Press?.Element;
+            var element = fingers[evt.pointerId].Press?.Element ?? lockedTap?.ForPointer(evt.pointerId);
             if (element != null && evt.target is VisualElement loser && Holds(element, loser))
             {
                 Drop(evt.pointerId);
@@ -470,7 +525,7 @@ namespace Shared.Press
 
         private void Yield(PointerCaptureEvent evt)
         {
-            var element = fingers[evt.pointerId].Press?.Element;
+            var element = fingers[evt.pointerId].Press?.Element ?? lockedTap?.ForPointer(evt.pointerId);
             if (element != null && evt.target is VisualElement taker && !Holds(element, taker))
             {
                 Drop(evt.pointerId);
@@ -567,6 +622,7 @@ namespace Shared.Press
 
         private void Drop(int pointer)
         {
+            lockedTap?.Cancel(pointer);
             var finger = fingers[pointer];
             fingers[pointer] = default;
             if (finger.Press != null && finger.Inside)
