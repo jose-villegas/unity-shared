@@ -6,6 +6,7 @@ hollow where the finger is, slowly back and never past their shape. A panel that
 ```csharp
 presses = new Presses(root, feel, off);          // both PressFeel, serialized where the game tunes them
 presses.Pressed += (control, source) => { };     // the moment for a haptic
+presses.Locked += (control, source) => { };      // a short tap released on a disabled control
 presses.Moved += (control, level) => { };        // how far in it is, 0 at rest, to colour by
 presses.Refuse();                                // the game said no: back quickly; or Refuse(control)
 presses.Land(background, landing, Growth.Up);    // a panel arrived; play its sound and haptic beside this call
@@ -36,6 +37,8 @@ sound or haptic.
 - **Reduced motion:** leave out `Land`, and the unfolding before it. Keep the press: it is small, stays under the finger
   and says that the tap was heard.
 - **Create it after the game's own callbacks on the root.** One that stops a pointer down there keeps it from pressing.
+- **Locked taps** report on release within 0.45 seconds, even without an `off` animation. A slide, a second finger on the
+  same panel, an unlock or a cancelled press gives no report. A locked tap does not activate the control.
 - **Taps on the upper edge** still count: the edge sinks only as far as the finger. When a finger slides up to it, the
   package sends the panel one more move a point lower, so that Unity finds the control again; a list around the control
   sees that move too. One click stays lost: a finger that jumps to the very edge in the same moment as it lifts.
