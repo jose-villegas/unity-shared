@@ -41,7 +41,8 @@ sound or haptic.
   same panel, an unlock or a cancelled press gives no report. A locked tap does not activate the control.
 - **Taps on the upper edge** still count: the edge sinks only as far as the finger. When a finger slides up to it, the
   package sends the panel one more move a point lower, so that Unity finds the control again; a list around the control
-  sees that move too. One click stays lost: a finger that jumps to the very edge in the same moment as it lifts.
+  sees that move too. Clicks can still be lost there when a finger jumps to the very edge in the same moment as it lifts,
+  and with a second pen.
 - **A control with a `scale` of its own** jumps a little when pressed, as the press moves its `transform-origin`. Give it a
   child with `press-face` instead.
 - **Style sheets:** a `:active` scale or a transition on `scale` would fight it, and on a landing panel a

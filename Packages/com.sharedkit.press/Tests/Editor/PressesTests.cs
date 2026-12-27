@@ -218,6 +218,113 @@ namespace Shared.Press.Tests
         }
 
         [UnityTest]
+        public IEnumerator AfterTheExtraMove_ACancelOrARemoval_LeavesNothingPressed([Values] bool byPen, [Values] bool removes)
+        {
+            var button = Add();
+            yield return null;
+            var top = button.worldBound.min + new Vector2(50f, 0f);
+            var moves = 0;
+            button.RegisterCallback<PointerMoveEvent>(_ => moves++, TrickleDown.TrickleDown);
+            Slide(byPen, TouchPhase.Began, top + new Vector2(0f, 20f));
+            After(0.1);
+            After(1);
+            Slide(byPen, TouchPhase.Moved, top + new Vector2(0f, 1f));
+            Assert.AreEqual(2, moves, "the finger's and the extra one");
+            if (removes)
+            {
+                button.RemoveFromHierarchy();
+            }
+            else
+            {
+                Slide(byPen, TouchPhase.Canceled, top + new Vector2(0f, 1f));
+            }
+
+            After(0.01);
+            After(0.5);
+            AssertRests(button);
+            Assert.IsFalse(presses.Moving);
+            Slide(byPen, TouchPhase.Ended, top + new Vector2(0f, 1f));
+            Assert.AreEqual(0, clicks);
+
+            // It works as before afterwards.
+            root.Add(button);
+            yield return null;
+            Slide(byPen, TouchPhase.Began, button.worldBound.center);
+            After(0.1);
+            Assert.Less(Scale(button).y, 1f);
+            Slide(byPen, TouchPhase.Ended, button.worldBound.center);
+            Assert.AreEqual(1, clicks);
+        }
+
+        [UnityTest]
+        public IEnumerator TheExtraMove_KeepsThePensSideButton()
+        {
+            var button = Add();
+            yield return null;
+            var top = button.worldBound.min + new Vector2(50f, 0f);
+            var states = new List<PenStatus>();
+            button.RegisterCallback<PointerMoveEvent>(evt => states.Add(evt.penStatus), TrickleDown.TrickleDown);
+            Slide(true, TouchPhase.Began, top + new Vector2(0f, 20f));
+            After(0.1);
+            After(1);
+            const PenStatus held = PenStatus.Contact | PenStatus.Barrel;
+            Send(PointerMoveEvent.GetPooled(new PenData { position = top + new Vector2(0f, 1f), pressure = 1f, penStatus = held }));
+            CollectionAssert.AreEqual(new[] { held, held }, states);
+        }
+
+        [UnityTest]
+        public IEnumerator ASecondFingerOnTheSameButton_ClicksAsWithoutThePress_AtTheTopEdge([Values] bool firstLiftsFirst)
+        {
+            var plain = Add();
+            plain.AddToClassList(Presses.NoneClass);
+            var button = Add();
+            yield return null;
+            var expected = 0;
+            foreach (var target in new[] { plain, button })
+            {
+                var top = target.worldBound.min;
+                var (edge, other) = (top + new Vector2(50f, 1f), top + new Vector2(80f, 30f));
+                clicks = 0;
+                Fingers(0, TouchPhase.Began, top + new Vector2(50f, 20f));
+                Fingers(1, TouchPhase.Began, other);
+                After(0.1);
+                After(1);
+                Fingers(0, TouchPhase.Moved, edge);
+                After(0.01);
+                Fingers(firstLiftsFirst ? 0 : 1, TouchPhase.Ended, firstLiftsFirst ? edge : other);
+                After(0.1);
+                if (target == button)
+                {
+                    Assert.IsTrue(button.ClassListContains(Presses.PressedClass), "the other finger still holds it");
+                }
+
+                Fingers(firstLiftsFirst ? 1 : 0, TouchPhase.Ended, firstLiftsFirst ? other : edge);
+                After(0.1);
+                After(0.01);
+                After(0.5);
+                AssertRests(target);
+                if (target == plain)
+                {
+                    expected = clicks;
+                }
+            }
+
+            Assert.AreEqual(expected, clicks);
+            Assert.IsFalse(presses.Moving);
+
+            void Fingers(int finger, TouchPhase phase, Vector2 position)
+            {
+                var touch = new Touch { fingerId = finger, position = position, phase = phase };
+                Send(phase switch
+                {
+                    TouchPhase.Began => PointerDownEvent.GetPooled(touch),
+                    TouchPhase.Moved => PointerMoveEvent.GetPooled(touch),
+                    _ => (EventBase)PointerUpEvent.GetPooled(touch)
+                });
+            }
+        }
+
+        [UnityTest]
         public IEnumerator AButtonAsWideAsItsWords_KeepsItsPlace_AndNothingIsLaidOutAgain()
         {
             var row = new VisualElement();
@@ -1489,6 +1596,7 @@ namespace Shared.Press.Tests
             {
                 TouchPhase.Began => byPen ? PointerDownEvent.GetPooled(pen) : PointerDownEvent.GetPooled(touch),
                 TouchPhase.Moved => byPen ? PointerMoveEvent.GetPooled(pen) : PointerMoveEvent.GetPooled(touch),
+                TouchPhase.Canceled => byPen ? PointerCancelEvent.GetPooled(pen) : PointerCancelEvent.GetPooled(touch),
                 _ => (EventBase)(byPen ? PointerUpEvent.GetPooled(pen) : PointerUpEvent.GetPooled(touch))
             });
         }

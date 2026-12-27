@@ -30,7 +30,6 @@ namespace Shared.Press
         private double started;
         private float from;
         private float level;
-        private int finished = -2;
 
         internal Landing(VisualElement element)
         {
@@ -96,7 +95,6 @@ namespace Shared.Press
 
             TakeColors();
             Resting = true;
-            finished = Time.frameCount;
             level = 0f;
             element.style.backgroundColor = ownFace;
             element.style.borderBottomColor = ownLip;
@@ -137,7 +135,8 @@ namespace Shared.Press
             return 1f - 0.8f * off * off;
         }
 
-        // Right after another landing a colour from a style sheet still reads as hidden: then it is the one of before.
+        // After another landing a colour from a style sheet reads as hidden until the panel's styles are updated: then it is
+        // the one of before.
         private Color Current(StyleColor own, Color resolved, Color before)
         {
             if (own.keyword == StyleKeyword.Undefined)
@@ -145,7 +144,7 @@ namespace Shared.Press
                 return own.value;
             }
 
-            return resolved == Hidden.value && Time.frameCount - finished <= 1 ? before : resolved;
+            return resolved == Hidden.value ? before : resolved;
         }
 
         // The game gave the panel another colour meanwhile: that is the one to draw, and to leave behind.

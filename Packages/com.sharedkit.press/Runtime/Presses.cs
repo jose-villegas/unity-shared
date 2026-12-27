@@ -456,14 +456,16 @@ namespace Shared.Press
         // it is on another point: lifted here, it would lose the click. One more move, a point lower, makes it look.
         private void LookAgain(PointerMoveEvent evt)
         {
-            if (evt.pointerType == UnityEngine.UIElements.PointerType.mouse)
+            // A move made from PenData cannot say which pen it is, so it is always the first one's.
+            var pen = evt.pointerType == UnityEngine.UIElements.PointerType.pen;
+            if (evt.pointerType == UnityEngine.UIElements.PointerType.mouse || pen && evt.pointerId != PointerId.penPointerIdBase)
             {
                 return;
             }
 
             var lower = (Vector2)evt.position + Vector2.up;
-            using var again = evt.pointerType == UnityEngine.UIElements.PointerType.pen
-                ? PointerMoveEvent.GetPooled(new PenData { position = lower, penStatus = PenStatus.Contact, pressure = 1f })
+            using var again = pen
+                ? PointerMoveEvent.GetPooled(new PenData { position = lower, penStatus = evt.penStatus, pressure = 1f })
                 : PointerMoveEvent.GetPooled(new Touch
                 {
                     fingerId = evt.pointerId - PointerId.touchPointerIdBase, phase = TouchPhase.Moved, position = lower,
