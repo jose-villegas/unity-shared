@@ -257,6 +257,69 @@ namespace Shared.Press.Tests
         }
 
         [UnityTest]
+        public IEnumerator LeavingDuringAPress_ChangesNoStyleWhileItDetaches_AndIsRightOnceBack([Values] bool wholeScreen)
+        {
+            var screen = new VisualElement();
+            root.Add(screen);
+            presses.Dispose();
+            WatchPresses(off, screen);
+            var levels = new List<float>();
+            presses.Moved += (_, level) => levels.Add(level);
+            var button = Add(screen);
+            var panel = Panel(100f);
+            panel.style.backgroundColor = Color.red;
+            screen.Add(panel);
+            yield return null;
+            Down(button);
+            presses.Land(panel, new LandFeel(), Growth.Up);
+            After(0.05);
+            Assert.Less(Scale(button).y, 1f);
+            Assert.AreEqual(0f, panel.style.backgroundColor.value.a);
+            var before = Look();
+            var during = new List<string>();
+            // After the ones of the press, and so each sees what those did.
+            button.RegisterCallback<DetachFromPanelEvent>(_ => during.Add(Look()));
+            panel.RegisterCallback<DetachFromPanelEvent>(_ => during.Add(Look()));
+            screen.RegisterCallback<DetachFromPanelEvent>(_ => during.Add(Look()));
+            if (wholeScreen)
+            {
+                screen.RemoveFromHierarchy();
+                CollectionAssert.AreEqual(new[] { before, before, before }, during);
+                Assert.AreEqual(before, Look(), "nor by the last of them");
+                root.Add(screen);
+            }
+            else
+            {
+                button.RemoveFromHierarchy();
+                panel.RemoveFromHierarchy();
+                CollectionAssert.AreEqual(new[] { before, before }, during);
+                Assert.AreEqual(before, Look(), "nor by the last of them");
+                screen.Add(button);
+                screen.Add(panel);
+            }
+
+            // By the package's own timer.
+            yield return null;
+            yield return null;
+            AssertRests(button);
+            Assert.AreEqual(Color.red, panel.style.backgroundColor.value);
+            Assert.AreEqual(0f, levels[^1]);
+            Assert.IsFalse(presses.Moving);
+            clicks = 0;
+            Down(button);
+            After(0.08);
+            Assert.AreEqual(0.9f, Scale(button).y, 0.001f, "it works as before");
+            Up(button);
+            Assert.AreEqual(1, clicks);
+
+            string Look()
+            {
+                return $"{button.style.scale} {button.style.transformOrigin} {button.ClassListContains(Presses.PressedClass)} " +
+                    $"{panel.style.backgroundColor} {panel.style.borderBottomColor} {levels.Count}";
+            }
+        }
+
+        [UnityTest]
         public IEnumerator TheExtraMove_KeepsThePensSideButton()
         {
             var button = Add();
@@ -1399,6 +1462,7 @@ namespace Shared.Press.Tests
 
             presses.Land(panel, new LandFeel(), Growth.Up);
             panel.RemoveFromHierarchy();
+            After(0);
             Assert.AreEqual(Color.red, panel.style.backgroundColor.value, "removed halfway");
             Assert.IsNull(panel.generateVisualContent, "and as it was");
             Assert.IsEmpty(reports);

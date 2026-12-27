@@ -42,6 +42,10 @@ namespace Shared.Press
         private readonly Dictionary<VisualElement, Landing> landings = new();
         private readonly List<Landing> landingNow = new();
         private readonly List<Press> moving = new();
+        // Out of their shape when they left the panel. A style must not change while its screen detaches, so they are put
+        // right by the next tick, which is the first one after the screen is back.
+        private readonly List<Press> leftPresses = new();
+        private readonly List<Landing> leftLandings = new();
         private readonly Finger[] fingers = new Finger[PointerId.maxPointers];
         private readonly VisualElement root;
         private readonly PressFeel feel;
@@ -112,12 +116,13 @@ namespace Shared.Press
 
         /// <summary>
         /// How far in a control is, each frame it moves: 0 at rest, 1 all the way, a little more while held. For a game that
-        /// colours by it. A control always ends at 0.
+        /// colours by it. A control always ends at 0, one that was removed a frame later, and one whose screen left once that is
+        /// back.
         /// </summary>
         public event Action<VisualElement, float> Moved;
 
         /// <summary>Whether any control or panel is out of its usual shape.</summary>
-        public bool Moving => moving.Count > 0 || landingNow.Count > 0;
+        public bool Moving => moving.Count > 0 || landingNow.Count > 0 || leftPresses.Count > 0 || leftLandings.Count > 0;
 
         public void Dispose()
         {
@@ -186,6 +191,7 @@ namespace Shared.Press
                 return;
             }
 
+            PutRight();
             if (!landings.TryGetValue(element, out var landing))
             {
                 landing = new Landing(element);
@@ -222,12 +228,14 @@ namespace Shared.Press
                 landing.Finish();
             }
 
+            PutRight();
             latest = null;
             timer.Pause();
         }
 
         internal void Tick()
         {
+            PutRight();
             // A disabled root hears no finger lift.
             if (!root.enabledInHierarchy)
             {
@@ -285,6 +293,24 @@ namespace Shared.Press
             if (!Moving && !AnyFinger() && lockedTap?.Control == null)
             {
                 timer.Pause();
+            }
+        }
+
+        // One by one, as the game hears of each and may remove others.
+        private void PutRight()
+        {
+            while (leftPresses.Count > 0)
+            {
+                var press = leftPresses[^1];
+                leftPresses.RemoveAt(leftPresses.Count - 1);
+                press.Close();
+            }
+
+            while (leftLandings.Count > 0)
+            {
+                var landing = leftLandings[^1];
+                leftLandings.RemoveAt(leftLandings.Count - 1);
+                landing.Close();
             }
         }
 
@@ -561,6 +587,7 @@ namespace Shared.Press
                 return null;
             }
 
+            PutRight();
             if (!presses.TryGetValue(element, out var press))
             {
                 press = new Press(element, raiseMoved);
@@ -665,28 +692,59 @@ namespace Shared.Press
 
             moving.Remove(press);
             latest = latest == press ? null : latest;
-            press.Close();
+            if (press.Resting)
+            {
+                press.Close();
+                return;
+            }
+
+            leftPresses.Add(press);
+            ResumeIfHere();
         }
 
         private void LeaveLanding(DetachFromPanelEvent evt)
         {
             var element = (VisualElement)evt.currentTarget;
             element.UnregisterCallback<DetachFromPanelEvent>(LeaveLanding);
-            if (landings.Remove(element, out var landing))
+            if (!landings.Remove(element, out var landing))
+            {
+                return;
+            }
+
+            landingNow.Remove(landing);
+            if (landing.Resting)
             {
                 landing.Close();
-                landingNow.Remove(landing);
+                return;
+            }
+
+            leftLandings.Add(landing);
+            ResumeIfHere();
+        }
+
+        private void ResumeIfHere()
+        {
+            if (tree != null)
+            {
+                timer.Resume();
             }
         }
 
         private void Open(AttachToPanelEvent evt)
         {
             ListenTo(evt.destinationPanel.visualTree);
+            if (Moving)
+            {
+                timer.Resume();
+            }
         }
 
+        // Every control and panel leaves too, and hears of it itself.
         private void Close(DetachFromPanelEvent evt)
         {
-            LetGo();
+            lockedTap?.Clear();
+            Array.Clear(fingers, 0, fingers.Length);
+            timer.Pause();
             ListenTo(null);
         }
 

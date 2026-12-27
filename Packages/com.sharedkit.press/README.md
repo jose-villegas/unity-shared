@@ -36,6 +36,8 @@ sound or haptic.
   movements of one.
 - **Reduced motion:** leave out `Land`, and the unfolding before it. Keep the press: it is small, stays under the finger
   and says that the tap was heard.
+- **Leaving the screen during a press** changes no style or class while it detaches. The press stops there, and the control or
+  landing panel gets its shape and colours back in the first frame after, before it is drawn; `Moved` reports 0 then too.
 - **Create it after the game's own callbacks on the root.** One that stops a pointer down there keeps it from pressing.
 - **Locked taps** report on release within 0.45 seconds, even without an `off` animation. A slide, a second finger on the
   same panel, an unlock or a cancelled press gives no report. A locked tap does not activate the control.
