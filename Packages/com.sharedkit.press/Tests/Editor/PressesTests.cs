@@ -15,6 +15,7 @@ namespace Shared.Press.Tests
     {
         private readonly List<Object> made = new();
         private readonly List<PressSource> reports = new();
+        private readonly List<(VisualElement Control, PressSource Source)> locked = new();
         private readonly PressFeel feel = new();
         private readonly PressFeel off = new() { Depth = 1f, Wide = 0f, In = 0.04f, Out = 0.1f, Sink = 0f };
         private bool optionsEnabled;
@@ -40,8 +41,8 @@ namespace Shared.Press.Tests
             now = 100;
             clicks = 0;
             reports.Clear();
-            presses = new Presses(root, feel, off, () => now);
-            presses.Pressed += (_, source) => reports.Add(source);
+            locked.Clear();
+            WatchPresses(off);
             yield return null;
         }
 
@@ -173,6 +174,47 @@ namespace Shared.Press.Tests
                 After(0.5);
                 AssertRests(button);
             }
+        }
+
+        [UnityTest]
+        public IEnumerator ASlideToTheTopEdge_StillClicks_WhereverItEnds([Values] bool byPen, [Values(40f, 37.3f, 28.6f)] float height)
+        {
+            var button = Add();
+            button.style.height = height;
+            button.style.marginTop = 10.35f;
+            yield return null;
+            var top = button.worldBound.min + new Vector2(50f, 0f);
+            var misses = new List<string>();
+            for (var y = 0.15f; y < 6f; y += 0.37f)
+            {
+                var end = top + new Vector2(0f, y);
+                Slide(byPen, TouchPhase.Began, top + new Vector2(0f, height / 2f));
+                After(0.1);
+                After(1);
+                var edges = $"{y}: edge {button.worldBound.yMin - top.y}";
+                Slide(byPen, TouchPhase.Moved, end + new Vector2(3f, 2.3f));
+                edges += $", {button.worldBound.yMin - top.y}";
+                After(0.01);
+                edges += $", {button.worldBound.yMin - top.y}";
+                Slide(byPen, TouchPhase.Moved, end);
+                edges += $", {button.worldBound.yMin - top.y}";
+                After(0.01);
+                edges += $", {button.worldBound.yMin - top.y}, held {button.HasPointerCapture(byPen ? PointerId.penPointerIdBase : PointerId.touchPointerIdBase)}";
+                Assert.LessOrEqual(button.worldBound.yMin, end.y + 0.001f, $"{y}: the edge is not below the finger");
+                clicks = 0;
+                Slide(byPen, TouchPhase.Ended, end);
+                if (clicks != 1)
+                {
+                    misses.Add($"{edges}, clicks {clicks}");
+                }
+
+                After(0.1);
+                After(0.01);
+                After(0.5);
+                AssertRests(button);
+            }
+
+            Assert.IsEmpty(misses, string.Join("; ", misses));
         }
 
         [UnityTest]
@@ -591,6 +633,59 @@ namespace Shared.Press.Tests
         }
 
         [UnityTest]
+        public IEnumerator ALanding_HasTheCornersOfThePanel([Values(20f, 8f)] float round)
+        {
+            var screen = Screen();
+            var panel = Panel(40f);
+            panel.style.marginTop = panel.style.marginLeft = 20f;
+            panel.style.backgroundColor = Color.red;
+            panel.style.borderBottomWidth = 12f;
+            // Its sides too, as the corners take their colour.
+            panel.style.borderBottomColor = panel.style.borderLeftColor = panel.style.borderRightColor = Color.green;
+            panel.style.borderTopLeftRadius = panel.style.borderTopRightRadius = round;
+            panel.style.borderBottomLeftRadius = panel.style.borderBottomRightRadius = round;
+            yield return Frames();
+            var rest = Read(screen);
+            presses.Land(panel, new LandFeel(), Growth.Up);
+            yield return Frames();
+            var first = Read(screen);
+            // Rims are smoothed in two ways, but no point has the other colour.
+            for (var y = 18; y < 62; y++)
+            {
+                for (var x = 18; x < 258; x++)
+                {
+                    var point = new Vector2Int(x, y);
+                    var (was, landed) = (At(rest, point), At(first, point));
+                    Assert.Less(Mathf.Max(Mathf.Abs(was.r - landed.r), Mathf.Abs(was.g - landed.g)), 160, $"{point}: {was} is {landed}");
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ALanding_TakesTheColoursOfNow_AlsoNone()
+        {
+            var screen = Screen();
+            var panel = Panel(100f);
+            panel.style.backgroundColor = Color.red;
+            yield return Frames();
+            presses.Land(panel, new LandFeel(), Growth.Up);
+            After(1);
+            panel.style.backgroundColor = Color.clear;
+            yield return Frames();
+            presses.Land(panel, new LandFeel(), Growth.Up);
+            yield return Frames();
+            Assert.AreEqual(0, At(Read(screen), new Vector2Int(118, 50)).r, "clear before it lands");
+            After(1);
+            panel.style.backgroundColor = Color.red;
+            presses.Land(panel, new LandFeel(), Growth.Up);
+            After(0.01);
+            panel.style.backgroundColor = Color.clear;
+            After(0.01);
+            After(1);
+            Assert.AreEqual(Color.clear, panel.style.backgroundColor.value, "made clear while it lands");
+        }
+
+        [UnityTest]
         public IEnumerator ALanding_StartedAgain_GoesOnFromWhereItIs_AndKeepsAColourTheGameGivesIt()
         {
             var panel = Panel(200f);
@@ -608,7 +703,7 @@ namespace Shared.Press.Tests
             Assert.AreEqual(before, landing.Bend(top).y, 0.01f);
             panel.style.backgroundColor = Color.blue;
             landing.Tick(0.25);
-            Assert.AreEqual(Color.clear, panel.style.backgroundColor.value);
+            Assert.AreEqual(0f, panel.style.backgroundColor.value.a);
             landing.Tick(2);
             Assert.AreEqual(Color.blue, panel.style.backgroundColor.value);
             landing.Start(how, Growth.Up, 3);
@@ -689,6 +784,279 @@ namespace Shared.Press.Tests
             AssertRests(button);
             Assert.AreEqual(0, clicks);
             Assert.IsEmpty(reports);
+        }
+
+        [UnityTest]
+        public IEnumerator AButtonUnlockedBeforeAListTapEnds_OnlyReportsPressedWithoutLockedListeners()
+        {
+            var list = Panel(80f);
+            list.AddToClassList(Presses.SlidesClass);
+            var button = DisabledButton(list);
+            yield return null;
+
+            foreach (var listenForLocked in new[] { false, true })
+            {
+                presses.Dispose();
+                WatchPresses(off, listenForLocked: listenForLocked);
+                reports.Clear();
+                button.SetEnabled(false);
+
+                Down(button);
+                After(0.04);
+                Assert.IsEmpty(reports);
+                button.SetEnabled(true);
+                Up(button);
+
+                var expected = listenForLocked ? System.Array.Empty<PressSource>() : new[] { PressSource.Mouse };
+                CollectionAssert.AreEqual(expected, reports);
+                Assert.IsEmpty(locked);
+                Assert.AreEqual(0, clicks);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ALockedTap_ReportsOnceOnReleaseWithoutClicking([Values("mouse", "touch", "pen")] string pointer)
+        {
+            if (pointer == "mouse")
+            {
+                presses.Dispose();
+                WatchPresses(null);
+            }
+
+            var button = DisabledButton();
+            var child = new VisualElement();
+            child.style.flexGrow = 1f;
+            button.Add(child);
+            yield return null;
+            var center = child.worldBound.center;
+            Assert.AreSame(child, root.panel.Pick(center));
+            SendTapEvent(true, center, pointer);
+            After(0.1);
+            Assert.IsEmpty(locked, "still holding");
+            SendTapEvent(false, center, pointer);
+            SendTapEvent(false, center, pointer);
+
+            Assert.AreEqual(1, locked.Count);
+            Assert.AreSame(button, locked[0].Control);
+            Assert.AreEqual(pointer == "mouse" ? PressSource.Mouse : PressSource.Touch, locked[0].Source);
+            Assert.AreEqual(0, clicks);
+            Assert.IsEmpty(reports);
+        }
+
+        [UnityTest]
+        public IEnumerator ALockedTap_DoesNotSurviveRemovingAndReturningTheControlWithoutAnimation()
+        {
+            presses.Dispose();
+            WatchPresses(null);
+            var button = DisabledButton();
+            yield return null;
+            var center = button.worldBound.center;
+
+            Send(true, center, byTouch: true);
+            button.RemoveFromHierarchy();
+            root.Add(button);
+            Assert.AreSame(button, root.panel.Pick(center), "the recycled button is already back under the finger");
+            Send(false, center, byTouch: true);
+            Assert.IsEmpty(locked);
+
+            yield return null;
+            Touch(button, 0, TouchPhase.Began);
+            Touch(button, 0, TouchPhase.Ended);
+            Assert.AreEqual(1, locked.Count, "a new tap still reports");
+        }
+
+        [UnityTest]
+        public IEnumerator AReleaseOverAPopup_CannotActOnTheButtonUnderIt()
+        {
+            var button = DisabledButton();
+            yield return null;
+            var center = button.worldBound.center;
+            Send(true, center, byTouch: false);
+            var popup = new VisualElement();
+            popup.style.position = Position.Absolute;
+            popup.style.left = 0f;
+            popup.style.top = 0f;
+            popup.style.width = 100f;
+            popup.style.height = 40f;
+            root.Add(popup);
+            yield return null;
+
+            Assert.AreSame(popup, root.panel.Pick(center));
+            Send(false, center, byTouch: false);
+
+            Assert.IsEmpty(locked);
+            Assert.AreEqual(0, clicks);
+        }
+
+        [UnityTest]
+        public IEnumerator ALockedTap_OnlyReportsThroughTheTapDeadline([Values(0.45, 0.451)] double seconds)
+        {
+            var button = DisabledButton();
+            yield return null;
+
+            Down(button);
+            After(seconds);
+            Up(button);
+
+            Assert.AreEqual(seconds <= 0.45 ? 1 : 0, locked.Count);
+            Assert.AreEqual(0, clicks);
+        }
+
+        [UnityTest]
+        public IEnumerator ALockedTap_DoesNotReportAfterSlidingBackOntoTheButton()
+        {
+            var button = DisabledButton();
+            yield return null;
+            var center = button.worldBound.center;
+
+            Slide(false, TouchPhase.Began, center);
+            Slide(false, TouchPhase.Moved, center + Vector2.right * 12f);
+            Slide(false, TouchPhase.Moved, center);
+            Slide(false, TouchPhase.Ended, center);
+
+            Assert.IsEmpty(locked);
+            Assert.AreEqual(0, clicks);
+        }
+
+        [UnityTest]
+        public IEnumerator ALockedTap_ChecksTheActualReleasePosition()
+        {
+            var button = DisabledButton();
+            yield return null;
+            // Even within the tap's movement allowance, a lift beyond the laid-out edge isn't a tap.
+            var start = new Vector2(button.worldBound.xMax - 2f, button.worldBound.center.y);
+            Slide(false, TouchPhase.Began, start);
+            Slide(false, TouchPhase.Ended, start + Vector2.right * 4f);
+            Assert.IsEmpty(locked, "outside");
+
+            Slide(false, TouchPhase.Began, start);
+            Slide(false, TouchPhase.Ended, start - Vector2.right * 12f);
+            Assert.IsEmpty(locked, "slid even without a move event");
+            Assert.AreEqual(0, clicks);
+        }
+
+        [UnityTest]
+        public IEnumerator ALockedTap_ASecondFingerCancelsBoth([Values] bool sameButton)
+        {
+            presses.Dispose();
+            var pressRoot = Panel(80f);
+            WatchPresses(off, pressRoot);
+            var first = DisabledButton(pressRoot);
+            var second = sameButton ? first : DisabledButton();
+            yield return null;
+
+            Touch(first, 0, TouchPhase.Began);
+            Touch(second, 1, TouchPhase.Began);
+            Touch(second, 1, TouchPhase.Ended);
+            Touch(first, 0, TouchPhase.Ended);
+            Assert.IsEmpty(locked);
+            Assert.AreEqual(0, clicks);
+
+            Touch(first, 0, TouchPhase.Began);
+            Touch(first, 0, TouchPhase.Ended);
+            Assert.AreEqual(1, locked.Count, "the next single-finger tap still reports");
+        }
+
+        [UnityTest]
+        public IEnumerator ALockedTap_DoesNotReportIfUnlockedDuringTheGesture([Values] bool relock)
+        {
+            var button = DisabledButton();
+            yield return null;
+
+            Down(button);
+            button.SetEnabled(true);
+            After(0.05);
+            button.SetEnabled(!relock);
+            Up(button);
+
+            Assert.IsEmpty(locked);
+            Assert.AreEqual(0, clicks);
+            Assert.IsEmpty(reports);
+        }
+
+        [UnityTest]
+        public IEnumerator ALockedTap_DoesNotReportAfterCancellation()
+        {
+            var button = DisabledButton();
+            yield return null;
+            var center = button.worldBound.center;
+
+            Slide(false, TouchPhase.Began, center);
+            Send(PointerCancelEvent.GetPooled(new Touch { position = center, phase = TouchPhase.Canceled }));
+            Slide(false, TouchPhase.Ended, center);
+
+            Assert.IsEmpty(locked);
+            Assert.AreEqual(0, clicks);
+        }
+
+        [UnityTest]
+        public IEnumerator AQuickTapStoppingAScrollingList_DoesNotReportLocked()
+        {
+            var list = new ScrollView();
+            list.style.width = 120f;
+            list.style.height = 65f;
+            root.Add(list);
+            var button = DisabledButton(list);
+            button.style.height = 140f;
+            var captureOnLift = false;
+            presses.Dispose();
+            root.panel.visualTree.RegisterCallback<PointerUpEvent>(evt =>
+            {
+                if (captureOnLift)
+                {
+                    list.contentContainer.CapturePointer(evt.pointerId);
+                }
+            }, TrickleDown.TrickleDown);
+            WatchPresses(off);
+            yield return null;
+            yield return null;
+            var center = new Vector2(button.worldBound.center.x, list.contentViewport.worldBound.center.y);
+            var dragged = center - Vector2.up * 24f;
+
+            Slide(false, TouchPhase.Began, center);
+            Slide(false, TouchPhase.Moved, dragged);
+            Slide(false, TouchPhase.Ended, dragged);
+            Assert.Greater(list.scrollOffset.y, 0f, "the list was scrolled");
+            Assert.AreSame(button, root.panel.Pick(center), "the tap is still on the button");
+
+            Slide(false, TouchPhase.Began, center);
+            Assert.AreSame(list.contentContainer, root.panel.GetCapturingElement(PointerId.touchPointerIdBase),
+                "the list took the tap to stop its inertia");
+            Slide(false, TouchPhase.Ended, center);
+            Assert.IsEmpty(locked, "the tap stopped the scroll");
+
+            Slide(false, TouchPhase.Began, center);
+            Assert.IsNull(root.panel.GetCapturingElement(PointerId.touchPointerIdBase));
+            captureOnLift = true;
+            Slide(false, TouchPhase.Ended, center);
+            Assert.IsEmpty(locked, "capture requested before Lift counts even before capture notifications");
+            Assert.AreEqual(0, clicks);
+        }
+
+        [UnityTest]
+        public IEnumerator ALockedTap_CanReachAnEnabledButtonUnderADisabledParentButNotADisabledRoot()
+        {
+            var parent = Panel(80f);
+            var button = Add(parent);
+            parent.SetEnabled(false);
+            yield return null;
+
+            Assert.IsTrue(button.enabledSelf);
+            Assert.IsFalse(button.enabledInHierarchy);
+            Touch(button, 0, TouchPhase.Began);
+            Touch(button, 0, TouchPhase.Ended);
+            Assert.AreEqual(1, locked.Count);
+            Assert.AreSame(button, locked[0].Control);
+
+            Down(button);
+            root.SetEnabled(false);
+            Up(button);
+            Down(button);
+            root.SetEnabled(true);
+            Up(button);
+
+            Assert.AreEqual(1, locked.Count, "the disabled root does not answer");
+            Assert.AreEqual(0, clicks);
         }
 
         [UnityTest]
@@ -911,7 +1279,7 @@ namespace Shared.Press.Tests
             {
                 presses.Land(panel, new LandFeel(), Growth.Up);
                 After(0.05);
-                Assert.AreEqual(Color.clear, panel.style.backgroundColor.value, "drawn bent instead");
+                Assert.AreEqual(0f, panel.style.backgroundColor.value.a, "drawn bent instead");
                 yield return null;
                 presses.Land(panel, new LandFeel(), Growth.Up);
                 After(0.05);
@@ -1108,10 +1476,44 @@ namespace Shared.Press.Tests
             Send(down ? PointerDownEvent.GetPooled(mouse) : PointerUpEvent.GetPooled(mouse));
         }
 
+        private void Slide(bool byPen, TouchPhase phase, Vector2 position)
+        {
+            var touch = new Touch { position = position, phase = phase };
+            var pen = new PenData
+            {
+                position = position, pressure = 1f, penStatus = PenStatus.Contact,
+                contactType = phase == TouchPhase.Began ? PenEventType.PenDown
+                    : phase == TouchPhase.Ended ? PenEventType.PenUp : PenEventType.NoContact
+            };
+            Send(phase switch
+            {
+                TouchPhase.Began => byPen ? PointerDownEvent.GetPooled(pen) : PointerDownEvent.GetPooled(touch),
+                TouchPhase.Moved => byPen ? PointerMoveEvent.GetPooled(pen) : PointerMoveEvent.GetPooled(touch),
+                _ => (EventBase)(byPen ? PointerUpEvent.GetPooled(pen) : PointerUpEvent.GetPooled(touch))
+            });
+        }
+
         private T Make<T>(T item) where T : Object
         {
             made.Add(item);
             return item;
+        }
+
+        private void WatchPresses(PressFeel disabledFeel, VisualElement pressRoot = null, bool listenForLocked = true)
+        {
+            presses = new Presses(pressRoot ?? root, feel, disabledFeel, () => now);
+            presses.Pressed += (_, source) => reports.Add(source);
+            if (listenForLocked)
+            {
+                presses.Locked += (control, source) => locked.Add((control, source));
+            }
+        }
+
+        private Button DisabledButton(VisualElement parent = null)
+        {
+            var button = Add(parent);
+            button.SetEnabled(false);
+            return button;
         }
 
         private Button Add(VisualElement parent = null)
@@ -1178,6 +1580,18 @@ namespace Shared.Press.Tests
         {
             var touch = new Touch { fingerId = finger, position = element.worldBound.center, phase = phase };
             Send(phase == TouchPhase.Began ? PointerDownEvent.GetPooled(touch) : PointerUpEvent.GetPooled(touch));
+        }
+
+        private void SendTapEvent(bool down, Vector2 position, string pointer)
+        {
+            if (pointer == "pen")
+            {
+                Slide(true, down ? TouchPhase.Began : TouchPhase.Ended, position);
+            }
+            else
+            {
+                Send(down, position, pointer == "touch");
+            }
         }
 
         private static void Submit(VisualElement element)
