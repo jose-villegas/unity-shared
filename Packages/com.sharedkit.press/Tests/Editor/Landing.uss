@@ -1,0 +1,4 @@
+.coloured {
+    background-color: rgb(255, 0, 0);
+    border-bottom-color: rgb(0, 255, 0);
+}

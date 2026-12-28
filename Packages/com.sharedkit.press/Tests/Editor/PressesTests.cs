@@ -218,6 +218,176 @@ namespace Shared.Press.Tests
         }
 
         [UnityTest]
+        public IEnumerator AfterTheExtraMove_ACancelOrARemoval_LeavesNothingPressed([Values] bool byPen, [Values] bool removes)
+        {
+            var button = Add();
+            yield return null;
+            var top = button.worldBound.min + new Vector2(50f, 0f);
+            var moves = 0;
+            button.RegisterCallback<PointerMoveEvent>(_ => moves++, TrickleDown.TrickleDown);
+            Slide(byPen, TouchPhase.Began, top + new Vector2(0f, 20f));
+            After(0.1);
+            After(1);
+            Slide(byPen, TouchPhase.Moved, top + new Vector2(0f, 1f));
+            Assert.AreEqual(2, moves, "the finger's and the extra one");
+            if (removes)
+            {
+                button.RemoveFromHierarchy();
+            }
+            else
+            {
+                Slide(byPen, TouchPhase.Canceled, top + new Vector2(0f, 1f));
+            }
+
+            After(0.01);
+            After(0.5);
+            AssertRests(button);
+            Assert.IsFalse(presses.Moving);
+            Slide(byPen, TouchPhase.Ended, top + new Vector2(0f, 1f));
+            Assert.AreEqual(0, clicks);
+
+            // It works as before afterwards.
+            root.Add(button);
+            yield return null;
+            Slide(byPen, TouchPhase.Began, button.worldBound.center);
+            After(0.1);
+            Assert.Less(Scale(button).y, 1f);
+            Slide(byPen, TouchPhase.Ended, button.worldBound.center);
+            Assert.AreEqual(1, clicks);
+        }
+
+        [UnityTest]
+        public IEnumerator LeavingDuringAPress_ChangesNoStyleWhileItDetaches_AndIsRightOnceBack([Values] bool wholeScreen)
+        {
+            var screen = new VisualElement();
+            root.Add(screen);
+            presses.Dispose();
+            WatchPresses(off, screen);
+            var levels = new List<float>();
+            presses.Moved += (_, level) => levels.Add(level);
+            var button = Add(screen);
+            var panel = Panel(100f);
+            panel.style.backgroundColor = Color.red;
+            screen.Add(panel);
+            yield return null;
+            Down(button);
+            presses.Land(panel, new LandFeel(), Growth.Up);
+            After(0.05);
+            Assert.Less(Scale(button).y, 1f);
+            Assert.AreEqual(0f, panel.style.backgroundColor.value.a);
+            var before = Look();
+            var during = new List<string>();
+            // After the ones of the press, and so each sees what those did.
+            button.RegisterCallback<DetachFromPanelEvent>(_ => during.Add(Look()));
+            panel.RegisterCallback<DetachFromPanelEvent>(_ => during.Add(Look()));
+            screen.RegisterCallback<DetachFromPanelEvent>(_ => during.Add(Look()));
+            if (wholeScreen)
+            {
+                screen.RemoveFromHierarchy();
+                CollectionAssert.AreEqual(new[] { before, before, before }, during);
+                Assert.AreEqual(before, Look(), "nor by the last of them");
+                root.Add(screen);
+            }
+            else
+            {
+                button.RemoveFromHierarchy();
+                panel.RemoveFromHierarchy();
+                CollectionAssert.AreEqual(new[] { before, before }, during);
+                Assert.AreEqual(before, Look(), "nor by the last of them");
+                screen.Add(button);
+                screen.Add(panel);
+            }
+
+            // By the package's own timer.
+            yield return null;
+            yield return null;
+            AssertRests(button);
+            Assert.AreEqual(Color.red, panel.style.backgroundColor.value);
+            Assert.AreEqual(0f, levels[^1]);
+            Assert.IsFalse(presses.Moving);
+            clicks = 0;
+            Down(button);
+            After(0.08);
+            Assert.AreEqual(0.9f, Scale(button).y, 0.001f, "it works as before");
+            Up(button);
+            Assert.AreEqual(1, clicks);
+
+            string Look()
+            {
+                return $"{button.style.scale} {button.style.transformOrigin} {button.ClassListContains(Presses.PressedClass)} " +
+                    $"{panel.style.backgroundColor} {panel.style.borderBottomColor} {levels.Count}";
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator TheExtraMove_KeepsThePensSideButton()
+        {
+            var button = Add();
+            yield return null;
+            var top = button.worldBound.min + new Vector2(50f, 0f);
+            var states = new List<PenStatus>();
+            button.RegisterCallback<PointerMoveEvent>(evt => states.Add(evt.penStatus), TrickleDown.TrickleDown);
+            Slide(true, TouchPhase.Began, top + new Vector2(0f, 20f));
+            After(0.1);
+            After(1);
+            const PenStatus held = PenStatus.Contact | PenStatus.Barrel;
+            Send(PointerMoveEvent.GetPooled(new PenData { position = top + new Vector2(0f, 1f), pressure = 1f, penStatus = held }));
+            CollectionAssert.AreEqual(new[] { held, held }, states);
+        }
+
+        [UnityTest]
+        public IEnumerator ASecondFingerOnTheSameButton_ClicksAsWithoutThePress_AtTheTopEdge([Values] bool firstLiftsFirst)
+        {
+            var plain = Add();
+            plain.AddToClassList(Presses.NoneClass);
+            var button = Add();
+            yield return null;
+            var expected = 0;
+            foreach (var target in new[] { plain, button })
+            {
+                var top = target.worldBound.min;
+                var (edge, other) = (top + new Vector2(50f, 1f), top + new Vector2(80f, 30f));
+                clicks = 0;
+                Fingers(0, TouchPhase.Began, top + new Vector2(50f, 20f));
+                Fingers(1, TouchPhase.Began, other);
+                After(0.1);
+                After(1);
+                Fingers(0, TouchPhase.Moved, edge);
+                After(0.01);
+                Fingers(firstLiftsFirst ? 0 : 1, TouchPhase.Ended, firstLiftsFirst ? edge : other);
+                After(0.1);
+                if (target == button)
+                {
+                    Assert.IsTrue(button.ClassListContains(Presses.PressedClass), "the other finger still holds it");
+                }
+
+                Fingers(firstLiftsFirst ? 1 : 0, TouchPhase.Ended, firstLiftsFirst ? other : edge);
+                After(0.1);
+                After(0.01);
+                After(0.5);
+                AssertRests(target);
+                if (target == plain)
+                {
+                    expected = clicks;
+                }
+            }
+
+            Assert.AreEqual(expected, clicks);
+            Assert.IsFalse(presses.Moving);
+
+            void Fingers(int finger, TouchPhase phase, Vector2 position)
+            {
+                var touch = new Touch { fingerId = finger, position = position, phase = phase };
+                Send(phase switch
+                {
+                    TouchPhase.Began => PointerDownEvent.GetPooled(touch),
+                    TouchPhase.Moved => PointerMoveEvent.GetPooled(touch),
+                    _ => (EventBase)PointerUpEvent.GetPooled(touch)
+                });
+            }
+        }
+
+        [UnityTest]
         public IEnumerator AButtonAsWideAsItsWords_KeepsItsPlace_AndNothingIsLaidOutAgain()
         {
             var row = new VisualElement();
@@ -1195,6 +1365,7 @@ namespace Shared.Press.Tests
             Down(first);
             After(0.1);
             first.RemoveFromHierarchy();
+            After(0);
             AssertRests(first);
 
             Down(second);
@@ -1270,6 +1441,61 @@ namespace Shared.Press.Tests
         }
 
         [UnityTest]
+        public IEnumerator ALandingAgain_BeforeTheStylesAreThere_HasTheColoursOfTheStyleSheet([Values(0, 1, 2)] int how)
+        {
+            var sheet = AssetDatabase.LoadAssetAtPath<StyleSheet>("Packages/com.sharedkit.press/Tests/Editor/Landing.uss");
+            Assert.IsNotNull(sheet);
+            var screen = Screen();
+            var page = new VisualElement();
+            root.Add(page);
+            page.styleSheets.Add(sheet);
+            var panel = Panel(100f);
+            page.Add(panel);
+            panel.style.marginTop = panel.style.marginLeft = 20f;
+            panel.style.borderBottomWidth = 6f;
+            panel.AddToClassList("coloured");
+            presses.Dispose();
+            WatchPresses(off, page);
+            yield return Frames();
+            Assert.AreEqual(Color.red, panel.resolvedStyle.backgroundColor, "by the sheet alone");
+            Assert.AreEqual(StyleKeyword.Null, panel.style.backgroundColor.keyword);
+
+            presses.Land(panel, new LandFeel(), Growth.Up);
+            After(0.05);
+            yield return Frames();
+            Assert.AreEqual(0f, panel.resolvedStyle.backgroundColor.a, "its own colour is hidden");
+            // Away and back in one frame, so that no style is updated in between.
+            switch (how)
+            {
+                case 0:
+                    panel.RemoveFromHierarchy();
+                    page.Add(panel);
+                    break;
+                case 1:
+                    page.RemoveFromHierarchy();
+                    root.Add(page);
+                    break;
+                default:
+                    page.RemoveFromHierarchy();
+                    presses.Dispose();
+                    root.Add(page);
+                    WatchPresses(off, page);
+                    break;
+            }
+
+            presses.Land(panel, new LandFeel(), Growth.Up);
+            yield return Frames();
+            var picture = Read(screen);
+            Assert.AreEqual(255, At(picture, new Vector2Int(138, 60)).r, 3, "its face");
+            Assert.AreEqual(255, At(picture, new Vector2Int(138, 117)).g, 3, "its lower edge");
+            After(1);
+            Assert.AreEqual(StyleKeyword.Null, panel.style.backgroundColor.keyword, "the sheet's again");
+            Assert.AreEqual(StyleKeyword.Null, panel.style.borderBottomColor.keyword);
+            yield return Frames();
+            Assert.AreEqual(Color.red, panel.resolvedStyle.backgroundColor);
+        }
+
+        [UnityTest]
         public IEnumerator Landing_GivesThePanelItsColoursBack_EvenOverAndOver()
         {
             var panel = Panel(200f);
@@ -1292,6 +1518,7 @@ namespace Shared.Press.Tests
 
             presses.Land(panel, new LandFeel(), Growth.Up);
             panel.RemoveFromHierarchy();
+            After(0);
             Assert.AreEqual(Color.red, panel.style.backgroundColor.value, "removed halfway");
             Assert.IsNull(panel.generateVisualContent, "and as it was");
             Assert.IsEmpty(reports);
@@ -1489,6 +1716,7 @@ namespace Shared.Press.Tests
             {
                 TouchPhase.Began => byPen ? PointerDownEvent.GetPooled(pen) : PointerDownEvent.GetPooled(touch),
                 TouchPhase.Moved => byPen ? PointerMoveEvent.GetPooled(pen) : PointerMoveEvent.GetPooled(touch),
+                TouchPhase.Canceled => byPen ? PointerCancelEvent.GetPooled(pen) : PointerCancelEvent.GetPooled(touch),
                 _ => (EventBase)(byPen ? PointerUpEvent.GetPooled(pen) : PointerUpEvent.GetPooled(touch))
             });
         }
