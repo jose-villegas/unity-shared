@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -13,34 +13,43 @@ namespace Shared.Press
     /// </summary>
     public sealed class ListBrake : IDisposable
     {
-        // As long as this without a move, and the finger has rested. A slow frame alone is no rest.
+        // As long as this without a move of the list, and the finger has rested. A slow frame alone is no rest.
         private const double RestSeconds = 0.1;
         private const int RestFrames = 2;
 
-        // Longer than a step of the list's own animation, which does not come in every frame.
-        private const double StillSeconds = 0.05;
+        private const float Slack = 0.01f;
 
-        private readonly Dictionary<ScrollView, Brake> brakes = new();
+        // Lists that may have speed left, and whether they stand still with it. Kept with the list, as it may move to
+        // another root meanwhile, and does not outlive it.
+        private static readonly ConditionalWeakTable<ScrollView, object> Left = new();
+        private static readonly object Runs = new();
+        private static readonly object Stands = new();
+
         private readonly VisualElement root;
+
+        // The list that slides under a finger, and that finger.
+        private ScrollView list;
+        private VisualElement content;
+        private int finger;
+        private double moved;
+        private int frame;
+        private bool lifted;
 
         public ListBrake(VisualElement root)
         {
             this.root = root;
             root.RegisterCallback<PointerDownEvent>(Land, TrickleDown.TrickleDown);
+            root.RegisterCallback<PointerCaptureEvent>(Take, TrickleDown.TrickleDown);
         }
 
         public void Dispose()
         {
             root.UnregisterCallback<PointerDownEvent>(Land, TrickleDown.TrickleDown);
-            foreach (var brake in brakes.Values)
-            {
-                brake.Close();
-            }
-
-            brakes.Clear();
+            root.UnregisterCallback<PointerCaptureEvent>(Take, TrickleDown.TrickleDown);
+            Forget();
         }
 
-        // Before the list hears of it, as the root lies above.
+        // Before the list hears of it, as the root lies above: the list looks at its speed in this very event.
         private void Land(PointerDownEvent evt)
         {
             if (evt.pointerType == UnityEngine.UIElements.PointerType.mouse || !evt.isPrimary)
@@ -50,15 +59,13 @@ namespace Shared.Press
 
             for (var element = evt.target as VisualElement; element != null; element = element.hierarchy.parent)
             {
-                if (element is ScrollView list)
+                if (element is ScrollView under && Left.TryGetValue(under, out var how))
                 {
-                    if (!brakes.TryGetValue(list, out var brake))
+                    Left.Remove(under);
+                    if (how == Stands || AtItsEnd(under))
                     {
-                        brake = new Brake(list);
-                        brakes.Add(list, brake);
+                        Stop(under);
                     }
-
-                    brake.Release();
                 }
 
                 if (element == root)
@@ -68,111 +75,160 @@ namespace Shared.Press
             }
         }
 
-        private sealed class Brake
+        // Once a list slides its content holds the finger, and is the only one to hear of it.
+        private void Take(PointerCaptureEvent evt)
         {
-            private readonly ScrollView list;
-            private readonly VisualElement content;
-            private readonly IVisualElementScheduledItem timer;
-            private Vector2 offset;
-            private double moved;
-            private double still;
-            private float own;
-            private int frame;
-            private bool on;
-
-            internal Brake(ScrollView list)
+            var target = evt.target as VisualElement;
+            var owner = target?.GetFirstAncestorOfType<ScrollView>();
+            if (owner == null || owner.contentContainer != target || owner.scrollDecelerationRate <= 0f)
             {
-                this.list = list;
-                content = list.contentContainer;
-                timer = list.schedule.Execute(Look).Every(1);
-                timer.Pause();
-                // Once the list slides its content holds the finger, and is the only one to hear of it.
-                content.RegisterCallback<PointerCaptureEvent>(Take);
-                content.RegisterCallback<PointerMoveEvent>(Follow, TrickleDown.TrickleDown);
-                content.RegisterCallback<PointerCaptureOutEvent>(LetGo);
+                return;
             }
 
-            internal void Close()
+            Forget();
+            list = owner;
+            content = target;
+            finger = evt.pointerId;
+            lifted = false;
+            Note(0f);
+            list.horizontalScroller.valueChanged += Note;
+            list.verticalScroller.valueChanged += Note;
+            content.RegisterCallback<PointerUpEvent>(Lift, TrickleDown.TrickleDown);
+            content.RegisterCallback<PointerCancelEvent>(Cancel, TrickleDown.TrickleDown);
+            content.RegisterCallback<PointerCaptureOutEvent>(Lose);
+        }
+
+        private void Forget()
+        {
+            if (content == null)
             {
-                Release();
-                content.UnregisterCallback<PointerCaptureEvent>(Take);
-                content.UnregisterCallback<PointerMoveEvent>(Follow, TrickleDown.TrickleDown);
-                content.UnregisterCallback<PointerCaptureOutEvent>(LetGo);
+                return;
             }
 
-            /// <summary>The list has its own run-out again.</summary>
-            internal void Release()
+            list.horizontalScroller.valueChanged -= Note;
+            list.verticalScroller.valueChanged -= Note;
+            content.UnregisterCallback<PointerUpEvent>(Lift, TrickleDown.TrickleDown);
+            content.UnregisterCallback<PointerCancelEvent>(Cancel, TrickleDown.TrickleDown);
+            content.UnregisterCallback<PointerCaptureOutEvent>(Lose);
+            content = null;
+            list = null;
+        }
+
+        // By the list, not by the finger: one that trembles across the list does not move it, and Unity keeps the old speed.
+        private void Note(float offset)
+        {
+            moved = Time.unscaledTimeAsDouble;
+            frame = Time.frameCount;
+        }
+
+        private void Lift(PointerUpEvent evt)
+        {
+            LetGo(evt.pointerId);
+        }
+
+        private void Cancel(PointerCancelEvent evt)
+        {
+            LetGo(evt.pointerId);
+        }
+
+        private void LetGo(int pointer)
+        {
+            if (pointer != finger || lifted)
             {
-                timer.Pause();
-                // Unless the game gave it another one meanwhile.
-                if (on && list.scrollDecelerationRate == 0f)
+                return;
+            }
+
+            lifted = true;
+            if (Time.unscaledTimeAsDouble - moved >= RestSeconds && Time.frameCount - frame > RestFrames)
+            {
+                Stop(list);
+            }
+            else
+            {
+                Mark(list, Runs);
+            }
+        }
+
+        private void Lose(PointerCaptureOutEvent evt)
+        {
+            if (evt.target != content || evt.pointerId != finger)
+            {
+                return;
+            }
+
+            // Taken from under the finger, by another control or as the list leaves the screen: Unity does not let it run
+            // out then, and keeps the speed. Nothing is changed now, as it may be detaching.
+            if (!lifted)
+            {
+                Mark(list, Stands);
+            }
+
+            Forget();
+        }
+
+        private static void Mark(ScrollView list, object how)
+        {
+            Left.Remove(list);
+            Left.Add(list, how);
+        }
+
+        // Only a clamped list keeps its speed there.
+        private static bool AtItsEnd(ScrollView list)
+        {
+            var offset = list.scrollOffset;
+            return list.touchScrollBehavior == ScrollView.TouchScrollBehavior.Clamped
+                && AtItsEnd(offset.x, list.horizontalScroller.highValue)
+                && AtItsEnd(offset.y, list.verticalScroller.highValue);
+        }
+
+        private static bool AtItsEnd(float offset, float most)
+        {
+            return offset <= Slack || offset >= most - Slack;
+        }
+
+        // ScrollTo is the one public call that clears the speed at once. To a child in full view it moves nothing.
+        private static void Stop(ScrollView list)
+        {
+            var offset = list.scrollOffset;
+            // Stretched beyond its end an elastic list springs back, and Unity clears the speed itself.
+            if (list.contentContainer.panel == null || Beyond(offset.x, list.horizontalScroller.highValue)
+                || Beyond(offset.y, list.verticalScroller.highValue))
+            {
+                return;
+            }
+
+            var view = list.contentViewport.worldBound;
+            VisualElement child = null;
+            foreach (var each in list.contentContainer.hierarchy.Children())
+            {
+                var bound = each.worldBound;
+                var whole = bound.xMin >= view.xMin && bound.xMax <= view.xMax && bound.yMin >= view.yMin && bound.yMax <= view.yMax;
+                if (whole || child == null)
                 {
-                    list.scrollDecelerationRate = own;
+                    child = each;
                 }
 
-                on = false;
-            }
-
-            // Without run-out Unity clears the speed itself, in the next step of the list's animation.
-            private void Stop()
-            {
-                timer.Pause();
-                own = list.scrollDecelerationRate;
-                on = own > 0f;
-                list.scrollDecelerationRate = 0f;
-            }
-
-            private void Take(PointerCaptureEvent evt)
-            {
-                if (evt.target == content)
+                if (whole)
                 {
-                    Note();
+                    break;
                 }
             }
 
-            private void Follow(PointerMoveEvent evt)
+            if (child == null)
             {
-                Note();
+                return;
             }
 
-            private void Note()
+            list.ScrollTo(child);
+            if (list.scrollOffset != offset)
             {
-                moved = Time.unscaledTimeAsDouble;
-                frame = Time.frameCount;
+                list.scrollOffset = offset;
             }
+        }
 
-            private void LetGo(PointerCaptureOutEvent evt)
-            {
-                if (evt.target != content || list.scrollDecelerationRate <= 0f)
-                {
-                    return;
-                }
-
-                var now = Time.unscaledTimeAsDouble;
-                if (now - moved >= RestSeconds && Time.frameCount - frame > RestFrames)
-                {
-                    Stop();
-                    return;
-                }
-
-                offset = list.scrollOffset;
-                still = now;
-                timer.Resume();
-            }
-
-            private void Look()
-            {
-                var now = Time.unscaledTimeAsDouble;
-                if (offset != list.scrollOffset)
-                {
-                    offset = list.scrollOffset;
-                    still = now;
-                }
-                else if (now - still >= StillSeconds)
-                {
-                    Stop();
-                }
-            }
+        private static bool Beyond(float offset, float most)
+        {
+            return offset < -Slack || offset > Mathf.Max(0f, most) + Slack;
         }
     }
 }
