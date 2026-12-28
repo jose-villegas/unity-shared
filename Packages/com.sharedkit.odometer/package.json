@@ -1,6 +1,6 @@
 {
   "name": "com.sharedkit.odometer",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "displayName": "Odometer",
   "description": "Rolling counters and state icons for Unity UI Toolkit and TextMesh Pro.",
   "unity": "6000.6",

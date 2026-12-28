@@ -1,6 +1,6 @@
 # Odometer
 
-Unity 6000.6 or later. Install `com.sharedkit.odometer` from `https://github.com/jose-villegas/unity-shared.git?path=/Packages/com.sharedkit.odometer#odometer/v0.1.0`.
+Unity 6000.6 or later. Install `com.sharedkit.odometer` from `https://github.com/jose-villegas/unity-shared.git?path=/Packages/com.sharedkit.odometer#odometer/v0.1.1`.
 
 ## UI Toolkit
 
