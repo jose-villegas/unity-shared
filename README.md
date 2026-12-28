@@ -1,7 +1,7 @@
 # unity-shared
 
-Small Unity packages, one per folder under `Packages/`, each installed on its own by git URL. MIT licensed (see `LICENSE`),
-except `com.google.play.games`, Google's Apache 2.0 plugin, and the [Baiyuandian branding](Packages/com.sharedkit.baiyuandian/LICENSE.md).
+Small Unity packages, one per folder under `Packages/`, each installed by git URL, some together with another one that
+their README names. MIT licensed (see `LICENSE`), except `com.google.play.games`, Google's Apache 2.0 plugin, and the [Baiyuandian branding](Packages/com.sharedkit.baiyuandian/LICENSE.md).
 
 | Package | What it is |
 |---|---|

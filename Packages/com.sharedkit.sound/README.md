@@ -27,18 +27,28 @@ of sounds, and a tap for every UI Toolkit button.
 - **Allocation.** The first play makes the voices. After that an ordinary frame or play makes nothing: one of loaded
   clips, in groups the player has, on sources the game hasn't destroyed, with up to 64 sounds within their spacing at
   once. A warning makes its text.
-- **Logging** goes through `SoundLog.Warn`, which the game may point at its own logger; by default it goes to the Unity
-  console.
+- **Logging** goes through [`PackageLog.Write`](../com.sharedkit.base/README.md#logging), the one hook for all packages,
+  under the name `Sound`; by default it goes to the Unity console. A clip that can't be loaded and a group the player
+  doesn't have are warned of once each.
 
 What to play and when stays in the game: its events, music, scales and echoes. `Play` takes a pitch, a pan, a clip to
 play instead and a start on the audio clock (`startAt`), and `TryGetSource` lends the `AudioSource` a sound plays on, to
 read its position or route it to a mixer group.
 
+## Installing
+
+It needs `com.sharedkit.base`. Unity doesn't fetch a Git package for another package, so a project lists both:
+
+```json
+"com.sharedkit.base": "https://github.com/jose-villegas/unity-shared.git?path=/Packages/com.sharedkit.base#base/v0.1.0",
+"com.sharedkit.sound": "https://github.com/jose-villegas/unity-shared.git?path=/Packages/com.sharedkit.sound#sound/v0.2.0"
+```
+
 ## Assemblies
 
 | Assembly | Holds |
 |---|---|
-| `Shared.Sound` | `SoundPlayer`, `Sound`, `SoundHandle`, `IVolumeStore`, `SoundLog` |
+| `Shared.Sound` | `SoundPlayer`, `Sound`, `SoundHandle`, `IVolumeStore` |
 | `Shared.Sound.UIToolkit` | `ButtonTaps`; only in a project with the UI Toolkit module |
 | `Shared.Sound.Tests` | EditMode tests, which run in Play Mode |
 
