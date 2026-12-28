@@ -178,6 +178,35 @@ namespace Shared.Odometer.Tests
             Assert.AreEqual(DisplayStyle.Flex, previous.style.display.value);
         }
 
+        [UnityTest]
+        public IEnumerator IconsReturnSettledWhenDisposedOffPanel()
+        {
+            yield return new EnterPlayMode();
+            using var panel = new TestPanel();
+            var host = new VisualElement();
+            var first = new VisualElement();
+            var second = new VisualElement();
+            host.style.height = 32;
+            host.Add(first);
+            host.Add(second);
+            panel.Root.Add(host);
+            using (var icons = new IconDrum(host, first, second))
+            {
+                icons.Show(false);
+                yield return null;
+                yield return null;
+                icons.Show(true);
+                host.RemoveFromHierarchy();
+                Assert.Less(second.style.opacity.value, 1, "The roll must still be unfinished");
+            }
+
+            panel.Root.Add(host);
+            Assert.AreEqual(0, first.style.opacity.value, 0.001f);
+            Assert.AreEqual(1, second.style.opacity.value);
+            Assert.AreEqual(1, second.style.scale.value.value.y);
+            Assert.AreEqual(0, second.style.translate.value.y.value);
+        }
+
         [TestCase(int.MinValue, true, "-2,147,483,648")]
         [TestCase(int.MaxValue, false, "2147483647")]
         [TestCase(-1000, false, "-1000")]

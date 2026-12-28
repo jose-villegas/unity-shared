@@ -30,6 +30,7 @@ namespace Shared.Odometer
 
         internal float Progress { get; private set; } = 1;
         internal bool Detached { get; private set; }
+        internal bool FullyDetached => Detached && _host.panel == null;
 
         internal Drum(VisualElement host, float seconds, Action<float> render)
         {

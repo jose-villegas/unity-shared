@@ -9,6 +9,7 @@ Unity 6000.6 or later. Install `com.sharedkit.odometer` from `https://github.com
 
 Create these bindings when the view opens and dispose them when it closes. Each accepts an optional duration in real seconds. Initial values appear immediately.
 Removing the view from its panel stops a roll. When the view returns, it shows the latest value immediately, including any changes made while it was away.
+Disposing an `IconDrum` after its view has left the panel leaves both faces in their final positions for reuse.
 
 ## TextMesh Pro
 
