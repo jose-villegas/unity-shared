@@ -21,6 +21,12 @@ namespace Shared.Odometer
 
         public void Dispose()
         {
+            // The caller keeps both faces, and disposal removes the callback that would settle them.
+            if (_state.HasValue && (_drum.Progress < 1 || _drum.FullyDetached))
+            {
+                Render(1);
+            }
+            _state = null;
             _drum.Dispose();
         }
 

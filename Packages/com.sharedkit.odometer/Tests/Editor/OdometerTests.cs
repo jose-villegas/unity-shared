@@ -58,14 +58,8 @@ namespace Shared.Odometer.Tests
         public IEnumerator LivePanelReversesIconsAndSettlesRapidUpdates()
         {
             yield return new EnterPlayMode();
-            var settings = ScriptableObject.CreateInstance<PanelSettings>();
-            var theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
-            settings.themeStyleSheet = theme;
-            var gameObject = new GameObject("Odometer");
-            try
+            using (var panel = new TestPanel())
             {
-                var document = gameObject.AddComponent<UIDocument>();
-                document.panelSettings = settings;
                 var host = new VisualElement();
                 var first = new VisualElement();
                 var second = new VisualElement();
@@ -74,10 +68,10 @@ namespace Shared.Odometer.Tests
                 label.style.unityTextAlign = TextAnchor.MiddleCenter;
                 label.style.fontSize = 20;
                 host.style.height = label.style.height = 32;
-                document.rootVisualElement.Add(host);
+                panel.Root.Add(host);
                 host.Add(first);
                 host.Add(second);
-                document.rootVisualElement.Add(label);
+                panel.Root.Add(label);
                 using var icons = new IconDrum(host, first, second, 0.6f);
                 using var digits = new NumberDrum(label, 0.6f);
                 icons.Show(false);
@@ -126,12 +120,104 @@ namespace Shared.Odometer.Tests
                 Assert.AreEqual(DisplayStyle.None, previous.style.display.value);
                 Assert.AreEqual(1, first.style.opacity.value, 0.001f);
             }
-            finally
+        }
+
+        [UnityTest]
+        public IEnumerator DetachingMidRollLeavesStylesAloneUntilReattach()
+        {
+            yield return new EnterPlayMode();
+            using var panel = new TestPanel();
+            var view = new VisualElement();
+            var first = new VisualElement();
+            var second = new VisualElement();
+            var label = new Label();
+            view.style.height = label.style.height = 32;
+            view.Add(first);
+            view.Add(second);
+            view.Add(label);
+            panel.Root.Add(view);
+            using var icons = new IconDrum(view, first, second);
+            using var digits = new NumberDrum(label);
+            icons.Show(false);
+            digits.Show("9");
+            yield return null;
+            yield return null;
+
+            icons.Show(true);
+            digits.Show("10");
+            var previous = (Label)view[3];
+            Assert.AreEqual(DisplayStyle.Flex, previous.style.display.value);
+            var opacity = second.style.opacity.value;
+            Assert.Less(opacity, 1);
+            view.RemoveFromHierarchy();
+            Assert.AreEqual(DisplayStyle.Flex, previous.style.display.value, "Wrote display during detach");
+            Assert.AreEqual(opacity, second.style.opacity.value);
+            digits.Show("11");
+            icons.Show(false, animate: false);
+            Assert.AreEqual(opacity, second.style.opacity.value);
+            Assert.AreEqual("11", label.text);
+            Assert.AreEqual("9", previous.text);
+            Assert.AreEqual(DisplayStyle.Flex, previous.style.display.value);
+
+            panel.Root.Add(view);
+            Assert.AreEqual(DisplayStyle.None, previous.style.display.value);
+            Assert.AreEqual(1, first.style.opacity.value);
+            Assert.AreEqual(0, second.style.opacity.value, 0.001f);
+            yield return null;
+            digits.Show("12");
+            Assert.AreEqual("11", previous.text);
+            Assert.AreEqual(DisplayStyle.Flex, previous.style.display.value);
+            label.RemoveFromHierarchy();
+            Assert.IsNull(previous.parent, "The old digits must not stay on screen without the label");
+            Assert.AreEqual(DisplayStyle.Flex, previous.style.display.value);
+            view.Add(label);
+            yield return null;
+            digits.Show("13");
+            Assert.AreEqual("12", previous.text);
+            icons.Show(true);
+            view.RemoveFromHierarchy();
+            label.RemoveFromHierarchy();
+            Assert.AreEqual(DisplayStyle.Flex, previous.style.display.value);
+            panel.Root.Add(view);
+            Assert.AreEqual(DisplayStyle.None, previous.style.display.value, "The label left while off panel");
+            Assert.AreEqual(1, second.style.opacity.value);
+
+            view.Add(label);
+            yield return null;
+            digits.Show("14");
+            Assert.AreEqual("13", previous.text);
+            view.Clear();
+            Assert.IsNull(previous.parent);
+            Assert.AreEqual(DisplayStyle.Flex, previous.style.display.value);
+        }
+
+        [UnityTest]
+        public IEnumerator IconsReturnSettledWhenDisposedOffPanel()
+        {
+            yield return new EnterPlayMode();
+            using var panel = new TestPanel();
+            var host = new VisualElement();
+            var first = new VisualElement();
+            var second = new VisualElement();
+            host.style.height = 32;
+            host.Add(first);
+            host.Add(second);
+            panel.Root.Add(host);
+            using (var icons = new IconDrum(host, first, second))
             {
-                Object.Destroy(gameObject);
-                Object.Destroy(settings);
-                Object.Destroy(theme);
+                icons.Show(false);
+                yield return null;
+                yield return null;
+                icons.Show(true);
+                host.RemoveFromHierarchy();
+                Assert.Less(second.style.opacity.value, 1, "The roll must still be unfinished");
             }
+
+            panel.Root.Add(host);
+            Assert.AreEqual(0, first.style.opacity.value, 0.001f);
+            Assert.AreEqual(1, second.style.opacity.value);
+            Assert.AreEqual(1, second.style.scale.value.value.y);
+            Assert.AreEqual(0, second.style.translate.value.y.value);
         }
 
         [TestCase(int.MinValue, true, "-2,147,483,648")]
@@ -186,6 +272,30 @@ namespace Shared.Odometer.Tests
             drum.Show(true);
             Assert.AreEqual(0, a.style.opacity.value, 0.001f);
             Assert.AreEqual(1, b.style.opacity.value);
+        }
+
+        private sealed class TestPanel : System.IDisposable
+        {
+            private readonly PanelSettings _settings = ScriptableObject.CreateInstance<PanelSettings>();
+            private readonly ThemeStyleSheet _theme = ScriptableObject.CreateInstance<ThemeStyleSheet>();
+            private readonly GameObject _owner = new GameObject("Odometer");
+
+            internal VisualElement Root { get; }
+
+            internal TestPanel()
+            {
+                _settings.themeStyleSheet = _theme;
+                var document = _owner.AddComponent<UIDocument>();
+                document.panelSettings = _settings;
+                Root = document.rootVisualElement;
+            }
+
+            public void Dispose()
+            {
+                Object.Destroy(_owner);
+                Object.Destroy(_settings);
+                Object.Destroy(_theme);
+            }
         }
     }
 }
