@@ -264,7 +264,7 @@ namespace Shared.Press.Tests
         [UnityTest]
         public IEnumerator TwoListsRunOut_TheOuterTakesTheTap_AndTheInnerOneIsFreeAtItsEnd()
         {
-            yield return Show(22, true);
+            yield return Show(18, true);
             var within = list;
             within.style.width = 100f;
             within.style.height = 300f;
