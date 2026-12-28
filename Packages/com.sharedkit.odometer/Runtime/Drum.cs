@@ -29,6 +29,7 @@ namespace Shared.Odometer
         private double _started;
 
         internal float Progress { get; private set; } = 1;
+        internal bool Detached { get; private set; }
 
         internal Drum(VisualElement host, float seconds, Action<float> render)
         {
@@ -38,17 +39,19 @@ namespace Shared.Odometer
             _timer = host.schedule.Execute(Tick).Every(1);
             _timer.Pause();
             host.RegisterCallback<DetachFromPanelEvent>(OnDetach);
+            host.RegisterCallback<AttachToPanelEvent>(OnAttach);
         }
 
         public void Dispose()
         {
             _host.UnregisterCallback<DetachFromPanelEvent>(OnDetach);
-            Finish();
+            _host.UnregisterCallback<AttachToPanelEvent>(OnAttach);
+            _timer.Pause();
         }
 
         internal void Start(float elapsed = 0)
         {
-            if (_host.panel == null || _seconds <= 0 || _host.resolvedStyle.height <= 0)
+            if (Detached || _host.panel == null || _seconds <= 0 || _host.resolvedStyle.height <= 0)
             {
                 Finish();
                 return;
@@ -62,12 +65,26 @@ namespace Shared.Odometer
         {
             _timer.Pause();
             Progress = 1;
-            _render(1);
+            if (!Detached)
+            {
+                _render(1);
+            }
         }
 
         private void OnDetach(DetachFromPanelEvent evt)
         {
+            // The panel is still set during this callback. Defer all face styling until it returns.
+            Detached = true;
             Finish();
+        }
+
+        private void OnAttach(AttachToPanelEvent evt)
+        {
+            if (Detached)
+            {
+                Detached = false;
+                _render(1);
+            }
         }
 
         private void Tick()

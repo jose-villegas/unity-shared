@@ -21,6 +21,10 @@ namespace Shared.Odometer
 
         public void Dispose()
         {
+            if (_drum.Progress < 1)
+            {
+                _drum.Finish();
+            }
             _drum.Dispose();
         }
 

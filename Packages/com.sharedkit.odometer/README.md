@@ -8,6 +8,7 @@ Unity 6000.6 or later. Install `com.sharedkit.odometer` from `https://github.com
 - `new IconDrum(host, first, second)` rolls between two overlapping child elements. Size the host, clip overflow and position both faces absolutely to fill it. `Show(false)` selects the first, `Show(true)` the second. Pass `animate: false` to snap.
 
 Create these bindings when the view opens and dispose them when it closes. Each accepts an optional duration in real seconds. Initial values appear immediately.
+Removing the view from its panel stops a roll. When the view returns, it shows the latest value immediately, including any changes made while it was away.
 
 ## TextMesh Pro
 
