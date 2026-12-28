@@ -1365,6 +1365,7 @@ namespace Shared.Press.Tests
             Down(first);
             After(0.1);
             first.RemoveFromHierarchy();
+            After(0);
             AssertRests(first);
 
             Down(second);
