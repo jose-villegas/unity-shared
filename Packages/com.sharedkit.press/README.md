@@ -55,5 +55,15 @@ sound or haptic.
 Needs Unity 6000.6. Add it to `Packages/manifest.json`:
 
 ```json
-"com.sharedkit.press": "https://github.com/jose-villegas/unity-shared.git?path=/Packages/com.sharedkit.press#press/v0.1.0"
+"com.sharedkit.press": "https://github.com/jose-villegas/unity-shared.git?path=/Packages/com.sharedkit.press#press/v0.2.0"
 ```
+
+## Lists
+
+```csharp
+brake = new ListBrake(root);                     // one for each root; Dispose with the screen
+```
+
+Unity's `ScrollView` keeps its last speed when it reaches its end, and when a finger rests on it before it lifts. For a second
+or two the next tap then goes to the list, and the button under it hears nothing. `ListBrake` stops that speed. A list let go while
+it slides still runs out, and a tap on a moving list still only stops it. It works without `Presses`.
