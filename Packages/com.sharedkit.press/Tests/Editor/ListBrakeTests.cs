@@ -216,6 +216,93 @@ namespace Shared.Press.Tests
         }
 
         [UnityTest]
+        public IEnumerator WithOneTallChildAndALayoutToCome_TheTapClicksAndNothingScrolls([Values] bool rested)
+        {
+            yield return Show(9, true);
+            var all = new VisualElement();
+            all.style.flexShrink = 0f;
+            foreach (var row in new List<VisualElement>(list.Children()))
+            {
+                all.Add(row);
+            }
+
+            list.Add(all);
+            yield return null;
+            yield return null;
+            if (rested)
+            {
+                yield return Slide(10f, 6);
+                yield return Pass(0.4f);
+            }
+            else
+            {
+                yield return Slide(30f, 5);
+                Touch(TouchPhase.Ended, 150f);
+                yield return ToTheEnd();
+            }
+
+            var offset = list.scrollOffset.y;
+            Assert.Greater(offset, 10f, "it slid");
+            var scrolled = 0;
+            list.verticalScroller.valueChanged += value => scrolled++;
+            // The panel is waiting for its layout when the speed is stopped, and the child is taller afterwards.
+            all.style.paddingBottom = 300f;
+            if (rested)
+            {
+                Touch(TouchPhase.Ended, 60f);
+            }
+
+            yield return Tap();
+            yield return Pass(0.1f);
+            Assert.AreEqual(1, clicks);
+            Assert.Greater(list.verticalScroller.highValue, offset + 200f, "it is taller now");
+            Assert.AreEqual(offset, list.scrollOffset.y, 0.01f, "it stays there");
+            Assert.AreEqual(0, scrolled, "not even for a moment");
+            Assert.AreEqual(1, list.childCount, "nothing is left in it");
+        }
+
+        [UnityTest]
+        public IEnumerator TwoListsRunOut_TheOuterTakesTheTap_AndTheInnerOneIsFreeAtItsEnd()
+        {
+            yield return Show(22, true);
+            var within = list;
+            within.style.width = 100f;
+            within.style.height = 300f;
+            within.style.flexShrink = 0f;
+            list = new ScrollView { verticalScrollerVisibility = ScrollerVisibility.Hidden };
+            list.style.width = 200f;
+            list.style.height = 200f;
+            list.contentContainer.style.flexDirection = FlexDirection.Row;
+            screen.Add(list);
+            list.Add(within);
+            var filler = new VisualElement();
+            filler.style.width = 100f;
+            filler.style.height = 1500f;
+            filler.style.flexShrink = 0f;
+            list.Add(filler);
+            yield return null;
+            yield return null;
+            yield return Slide(30f, 5, -50f);
+            Touch(TouchPhase.Ended, 150f, 0, -50f);
+            yield return Slide(10f, 5, 50f);
+            Touch(TouchPhase.Ended, 50f, 0, 50f);
+            Assert.Greater(list.scrollOffset.y, 10f, "the outer one slid");
+            var most = within.verticalScroller.highValue;
+            Assert.Less(within.scrollOffset.y, most, "the inner one is still on its way");
+            yield return Tap(-50f);
+            Assert.AreEqual(0, clicks, "the outer one takes it");
+            Assert.Less(within.scrollOffset.y, most, "and the inner one goes on");
+            for (var until = Time.unscaledTime + 3f; within.scrollOffset.y < most && Time.unscaledTime < until;)
+            {
+                yield return null;
+            }
+
+            Assert.AreEqual(most, within.scrollOffset.y, 0.01f, "to its end");
+            yield return Tap(-50f);
+            Assert.AreEqual(1, clicks);
+        }
+
+        [UnityTest]
         public IEnumerator AListTakenAwayUnderAFinger_ChangesNothingWhileItLeaves_AndTheNextTapClicks()
         {
             yield return Show(40, true);
@@ -285,13 +372,13 @@ namespace Shared.Press.Tests
         }
 
         // Up from the middle, one move in each frame, and the finger stays down.
-        private IEnumerator Slide(float step, int steps)
+        private IEnumerator Slide(float step, int steps, float across = 0f)
         {
-            Touch(TouchPhase.Began, 0f);
+            Touch(TouchPhase.Began, 0f, 0, across);
             for (var i = 1; i <= steps; i++)
             {
                 yield return null;
-                Touch(TouchPhase.Moved, i * step);
+                Touch(TouchPhase.Moved, i * step, 0, across);
             }
         }
 
@@ -305,11 +392,11 @@ namespace Shared.Press.Tests
             Assert.AreEqual(list.verticalScroller.highValue, list.scrollOffset.y, 0.01f, "it is at its end");
         }
 
-        private IEnumerator Tap()
+        private IEnumerator Tap(float across = 0f)
         {
-            Touch(TouchPhase.Began, 90f);
+            Touch(TouchPhase.Began, 90f, 0, across);
             yield return null;
-            Touch(TouchPhase.Ended, 90f);
+            Touch(TouchPhase.Ended, 90f, 0, across);
             yield return null;
         }
 

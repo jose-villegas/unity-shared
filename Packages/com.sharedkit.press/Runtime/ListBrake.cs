@@ -59,13 +59,11 @@ namespace Shared.Press
 
             for (var element = evt.target as VisualElement; element != null; element = element.hierarchy.parent)
             {
-                if (element is ScrollView under && Left.TryGetValue(under, out var how))
+                // One that still moves stays noted: a list around it may take this tap, and it runs on to its end.
+                if (element is ScrollView under && Left.TryGetValue(under, out var how) && (how == Stands || AtItsEnd(under)))
                 {
                     Left.Remove(under);
-                    if (how == Stands || AtItsEnd(under))
-                    {
-                        Stop(under);
-                    }
+                    Stop(under);
                 }
 
                 if (element == root)
@@ -186,7 +184,7 @@ namespace Shared.Press
             return offset <= Slack || offset >= most - Slack;
         }
 
-        // ScrollTo is the one public call that clears the speed at once. To a child in full view it moves nothing.
+        // ScrollTo is the one public call that clears the speed at once.
         private static void Stop(ScrollView list)
         {
             var offset = list.scrollOffset;
@@ -197,29 +195,12 @@ namespace Shared.Press
                 return;
             }
 
-            var view = list.contentViewport.worldBound;
-            VisualElement child = null;
-            foreach (var each in list.contentContainer.hierarchy.Children())
-            {
-                var bound = each.worldBound;
-                var whole = bound.xMin >= view.xMin && bound.xMax <= view.xMax && bound.yMin >= view.yMin && bound.yMax <= view.yMax;
-                if (whole || child == null)
-                {
-                    child = each;
-                }
-
-                if (whole)
-                {
-                    break;
-                }
-            }
-
-            if (child == null)
-            {
-                return;
-            }
-
-            list.ScrollTo(child);
+            // Without a layout yet it counts as in view, so nothing moves. While the panel waits for its layout Unity would
+            // scroll there again later, but gives that up once the element is gone.
+            var here = new VisualElement();
+            list.contentContainer.hierarchy.Add(here);
+            list.ScrollTo(here);
+            here.RemoveFromHierarchy();
             if (list.scrollOffset != offset)
             {
                 list.scrollOffset = offset;

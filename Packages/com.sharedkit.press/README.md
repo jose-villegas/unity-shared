@@ -66,4 +66,5 @@ brake = new ListBrake(root);                     // one for each root; Dispose w
 
 Unity's `ScrollView` keeps its last speed when it reaches its end, and when a finger rests on it before it lifts. For a second
 or two the next tap then goes to the list, and the button under it hears nothing. `ListBrake` stops that speed. A list let go while
-it slides still runs out, and a tap on a moving list still only stops it. It works without `Presses`.
+it slides still runs out, and a tap on a moving list still only stops it. It works without `Presses`. It is made for lists that
+scroll in one direction: one that scrolls in both can still take a tap when it has reached its end in only one of them.
