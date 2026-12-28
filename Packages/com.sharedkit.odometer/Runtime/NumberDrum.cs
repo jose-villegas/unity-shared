@@ -31,6 +31,7 @@ namespace Shared.Odometer
             // A child prevents Yoga from measuring a label by its text. Keep the overlay a sibling.
             label.RegisterCallback<GeometryChangedEvent>(OnLayout);
             label.RegisterCallback<DetachFromPanelEvent>(OnDetach);
+            _outgoing.RegisterCallback<AttachToPanelEvent>(OnOutgoingAttach);
             label.PostProcessTextVertices += Incoming;
             _outgoing.PostProcessTextVertices += Outgoing;
             _drum = new Drum(label, seconds, Render);
@@ -41,6 +42,7 @@ namespace Shared.Odometer
             _drum.Dispose();
             _label.UnregisterCallback<GeometryChangedEvent>(OnLayout);
             _label.UnregisterCallback<DetachFromPanelEvent>(OnDetach);
+            _outgoing.UnregisterCallback<AttachToPanelEvent>(OnOutgoingAttach);
             _label.PostProcessTextVertices -= Incoming;
             _outgoing.PostProcessTextVertices -= Outgoing;
             _outgoing.RemoveFromHierarchy();
@@ -95,6 +97,15 @@ namespace Shared.Odometer
             if (_label.parent == null && _outgoing.parent?.IndexOf(_outgoing) >= 0)
             {
                 _outgoing.RemoveFromHierarchy();
+            }
+        }
+
+        private void OnOutgoingAttach(AttachToPanelEvent evt)
+        {
+            // Moving the label while off panel sends no second detach.
+            if (_outgoing.parent != _label.parent)
+            {
+                _outgoing.style.display = DisplayStyle.None;
             }
         }
 

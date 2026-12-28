@@ -153,7 +153,7 @@ namespace Shared.Odometer.Tests
             Assert.AreEqual(DisplayStyle.Flex, previous.style.display.value, "Wrote display during detach");
             Assert.AreEqual(opacity, second.style.opacity.value);
             digits.Show("11");
-            icons.Show(true, animate: false);
+            icons.Show(false, animate: false);
             Assert.AreEqual(opacity, second.style.opacity.value);
             Assert.AreEqual("11", label.text);
             Assert.AreEqual("9", previous.text);
@@ -161,7 +161,8 @@ namespace Shared.Odometer.Tests
 
             panel.Root.Add(view);
             Assert.AreEqual(DisplayStyle.None, previous.style.display.value);
-            Assert.AreEqual(1, second.style.opacity.value);
+            Assert.AreEqual(1, first.style.opacity.value);
+            Assert.AreEqual(0, second.style.opacity.value, 0.001f);
             yield return null;
             digits.Show("12");
             Assert.AreEqual("11", previous.text);
@@ -173,6 +174,18 @@ namespace Shared.Odometer.Tests
             yield return null;
             digits.Show("13");
             Assert.AreEqual("12", previous.text);
+            icons.Show(true);
+            view.RemoveFromHierarchy();
+            label.RemoveFromHierarchy();
+            Assert.AreEqual(DisplayStyle.Flex, previous.style.display.value);
+            panel.Root.Add(view);
+            Assert.AreEqual(DisplayStyle.None, previous.style.display.value, "The label left while off panel");
+            Assert.AreEqual(1, second.style.opacity.value);
+
+            view.Add(label);
+            yield return null;
+            digits.Show("14");
+            Assert.AreEqual("13", previous.text);
             view.Clear();
             Assert.IsNull(previous.parent);
             Assert.AreEqual(DisplayStyle.Flex, previous.style.display.value);
