@@ -245,11 +245,16 @@ namespace Shared.Press.Tests
             Assert.Greater(offset, 10f, "it slid");
             var scrolled = 0;
             list.verticalScroller.valueChanged += value => scrolled++;
-            // The panel is waiting for its layout when the speed is stopped, and the child is taller afterwards.
-            all.style.paddingBottom = 300f;
+            // The panel is waiting for its layout when the speed is stopped, and the child is taller afterwards. For a finger
+            // that comes down this is done in the event, as Unity finishes the layout before it.
             if (rested)
             {
+                all.style.paddingBottom = 300f;
                 Touch(TouchPhase.Ended, 60f);
+            }
+            else
+            {
+                root.RegisterCallback<PointerDownEvent>(evt => all.style.paddingBottom = 300f, TrickleDown.TrickleDown);
             }
 
             yield return Tap();

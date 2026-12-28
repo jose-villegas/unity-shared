@@ -94,6 +94,7 @@ namespace Shared.Press
             content.RegisterCallback<PointerUpEvent>(Lift, TrickleDown.TrickleDown);
             content.RegisterCallback<PointerCancelEvent>(Cancel, TrickleDown.TrickleDown);
             content.RegisterCallback<PointerCaptureOutEvent>(Lose);
+            content.RegisterCallback<DetachFromPanelEvent>(Leave);
         }
 
         private void Forget()
@@ -108,6 +109,7 @@ namespace Shared.Press
             content.UnregisterCallback<PointerUpEvent>(Lift, TrickleDown.TrickleDown);
             content.UnregisterCallback<PointerCancelEvent>(Cancel, TrickleDown.TrickleDown);
             content.UnregisterCallback<PointerCaptureOutEvent>(Lose);
+            content.UnregisterCallback<DetachFromPanelEvent>(Leave);
             content = null;
             list = null;
         }
@@ -149,11 +151,20 @@ namespace Shared.Press
 
         private void Lose(PointerCaptureOutEvent evt)
         {
-            if (evt.target != content || evt.pointerId != finger)
+            if (evt.target == content && evt.pointerId == finger)
             {
-                return;
+                End();
             }
+        }
 
+        // Unity tells of the lost finger only when the list has gone, and then it is not heard.
+        private void Leave(DetachFromPanelEvent evt)
+        {
+            End();
+        }
+
+        private void End()
+        {
             // Taken from under the finger, by another control or as the list leaves the screen: Unity does not let it run
             // out then, and keeps the speed. Nothing is changed now, as it may be detaching.
             if (!lifted)
