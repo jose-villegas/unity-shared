@@ -2,6 +2,7 @@
     "name": "Shared.Sound.Tests",
     "rootNamespace": "Shared.Sound.Tests",
     "references": [
+        "Shared.Logging",
         "Shared.Sound",
         "Shared.Sound.UIToolkit",
         "UnityEngine.TestRunner",

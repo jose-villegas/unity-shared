@@ -1,0 +1,8 @@
+{
+  "name": "com.sharedkit.base",
+  "version": "0.1.0",
+  "displayName": "Base",
+  "description": "Small parts other packages build on, each in an assembly of its own. So far: logging through one hook. Plain C#; no UniRx or DI container.",
+  "unity": "6000.0",
+  "license": "MIT"
+}

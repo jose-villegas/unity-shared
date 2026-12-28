@@ -1,7 +1,9 @@
 {
     "name": "Shared.Sound",
     "rootNamespace": "Shared.Sound",
-    "references": [],
+    "references": [
+        "Shared.Logging"
+    ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
