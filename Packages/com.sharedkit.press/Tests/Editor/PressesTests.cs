@@ -1441,6 +1441,61 @@ namespace Shared.Press.Tests
         }
 
         [UnityTest]
+        public IEnumerator ALandingAgain_BeforeTheStylesAreThere_HasTheColoursOfTheStyleSheet([Values(0, 1, 2)] int how)
+        {
+            var sheet = AssetDatabase.LoadAssetAtPath<StyleSheet>("Packages/com.sharedkit.press/Tests/Editor/Landing.uss");
+            Assert.IsNotNull(sheet);
+            var screen = Screen();
+            var page = new VisualElement();
+            root.Add(page);
+            page.styleSheets.Add(sheet);
+            var panel = Panel(100f);
+            page.Add(panel);
+            panel.style.marginTop = panel.style.marginLeft = 20f;
+            panel.style.borderBottomWidth = 6f;
+            panel.AddToClassList("coloured");
+            presses.Dispose();
+            WatchPresses(off, page);
+            yield return Frames();
+            Assert.AreEqual(Color.red, panel.resolvedStyle.backgroundColor, "by the sheet alone");
+            Assert.AreEqual(StyleKeyword.Null, panel.style.backgroundColor.keyword);
+
+            presses.Land(panel, new LandFeel(), Growth.Up);
+            After(0.05);
+            yield return Frames();
+            Assert.AreEqual(0f, panel.resolvedStyle.backgroundColor.a, "its own colour is hidden");
+            // Away and back in one frame, so that no style is updated in between.
+            switch (how)
+            {
+                case 0:
+                    panel.RemoveFromHierarchy();
+                    page.Add(panel);
+                    break;
+                case 1:
+                    page.RemoveFromHierarchy();
+                    root.Add(page);
+                    break;
+                default:
+                    page.RemoveFromHierarchy();
+                    presses.Dispose();
+                    root.Add(page);
+                    WatchPresses(off, page);
+                    break;
+            }
+
+            presses.Land(panel, new LandFeel(), Growth.Up);
+            yield return Frames();
+            var picture = Read(screen);
+            Assert.AreEqual(255, At(picture, new Vector2Int(138, 60)).r, 3, "its face");
+            Assert.AreEqual(255, At(picture, new Vector2Int(138, 117)).g, 3, "its lower edge");
+            After(1);
+            Assert.AreEqual(StyleKeyword.Null, panel.style.backgroundColor.keyword, "the sheet's again");
+            Assert.AreEqual(StyleKeyword.Null, panel.style.borderBottomColor.keyword);
+            yield return Frames();
+            Assert.AreEqual(Color.red, panel.resolvedStyle.backgroundColor);
+        }
+
+        [UnityTest]
         public IEnumerator Landing_GivesThePanelItsColoursBack_EvenOverAndOver()
         {
             var panel = Panel(200f);

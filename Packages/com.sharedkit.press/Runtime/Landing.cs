@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -16,15 +17,18 @@ namespace Shared.Press
         // Clear, but not as a game would write it, so that a panel made clear meanwhile is told from this.
         private static readonly StyleColor Hidden = new(new Color(0f, 0f, 1f / 512f, 0f));
 
+        // Kept with the panel for its next landing, which may be another object: after it left and came back, or with other
+        // Presses.
+        private static readonly ConditionalWeakTable<VisualElement, Colors> Known = new();
+
         private readonly VisualElement element;
+        private readonly Colors colors;
         private readonly Action<MeshGenerationContext> draw;
         private readonly float[] corners = new float[4];
         private LandFeel feel;
         private Growth growth;
         private StyleColor ownFace;
         private StyleColor ownLip;
-        private Color face;
-        private Color lip;
         private Vector2 size;
         private float lipHeight;
         private double started;
@@ -34,6 +38,12 @@ namespace Shared.Press
         internal Landing(VisualElement element)
         {
             this.element = element;
+            if (!Known.TryGetValue(element, out colors))
+            {
+                colors = new Colors();
+                Known.Add(element, colors);
+            }
+
             draw = Draw;
             element.generateVisualContent = draw + element.generateVisualContent;
         }
@@ -58,8 +68,8 @@ namespace Shared.Press
             var style = element.resolvedStyle;
             ownFace = element.style.backgroundColor;
             ownLip = element.style.borderBottomColor;
-            face = Current(ownFace, style.backgroundColor, face);
-            lip = Current(ownLip, style.borderBottomColor, lip);
+            colors.Face = Current(ownFace, style.backgroundColor, colors.Face);
+            colors.Lip = Current(ownLip, style.borderBottomColor, colors.Lip);
             lipHeight = style.borderBottomWidth;
             corners[0] = style.borderTopLeftRadius;
             corners[1] = style.borderTopRightRadius;
@@ -154,14 +164,14 @@ namespace Shared.Press
             if (style.backgroundColor != Hidden)
             {
                 ownFace = style.backgroundColor;
-                face = ownFace.keyword == StyleKeyword.Undefined ? ownFace.value : face;
+                colors.Face = ownFace.keyword == StyleKeyword.Undefined ? ownFace.value : colors.Face;
                 style.backgroundColor = Hidden;
             }
 
             if (style.borderBottomColor != Hidden)
             {
                 ownLip = style.borderBottomColor;
-                lip = ownLip.keyword == StyleKeyword.Undefined ? ownLip.value : lip;
+                colors.Lip = ownLip.keyword == StyleKeyword.Undefined ? ownLip.value : colors.Lip;
                 style.borderBottomColor = Hidden;
             }
         }
@@ -193,7 +203,7 @@ namespace Shared.Press
             var width = size.x;
             var height = size.y;
             var (a, b, c, d) = Corners(height);
-            painter.fillColor = face;
+            painter.fillColor = colors.Face;
             painter.BeginPath();
             painter.MoveTo(Bend(new Vector2(0f, a)));
             Corner(painter, new Vector2(a, a), a, 180f, 270f);
@@ -218,7 +228,7 @@ namespace Shared.Press
             var (_, _, c, d) = Corners(height);
             var right = c > lipHeight ? new Vector2(c, c - lipHeight) : Vector2.zero;
             var left = d > lipHeight ? new Vector2(d, d - lipHeight) : Vector2.zero;
-            painter.fillColor = lip;
+            painter.fillColor = colors.Lip;
             painter.BeginPath();
             painter.MoveTo(Bend(new Vector2(width, inner - right.y)));
             painter.LineTo(Bend(new Vector2(width, height - c)));
@@ -260,6 +270,12 @@ namespace Shared.Press
             {
                 painter.LineTo(Bend(Vector2.Lerp(start, end, (float)i / EdgeSteps)));
             }
+        }
+
+        private sealed class Colors
+        {
+            internal Color Face;
+            internal Color Lip;
         }
     }
 }

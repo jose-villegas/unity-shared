@@ -124,6 +124,10 @@ namespace Shared.Press
         /// <summary>Whether any control or panel is out of its usual shape.</summary>
         public bool Moving => moving.Count > 0 || landingNow.Count > 0 || leftPresses.Count > 0 || leftLandings.Count > 0;
 
+        /// <summary>
+        /// Every control is back in its shape at once, and nothing gives way any more. Never call it from a
+        /// <see cref="DetachFromPanelEvent"/> callback, as it changes styles and classes.
+        /// </summary>
         public void Dispose()
         {
             if (disposed)
@@ -208,7 +212,10 @@ namespace Shared.Press
             timer.Resume();
         }
 
-        /// <summary>Every control is back in its shape at once, whatever fingers are on it.</summary>
+        /// <summary>
+        /// Every control is back in its shape at once, whatever fingers are on it. Never call it from a
+        /// <see cref="DetachFromPanelEvent"/> callback, as it changes styles and classes.
+        /// </summary>
         public void LetGo()
         {
             lockedTap?.Clear();
