@@ -24,7 +24,7 @@ const { pathToFileURL } = require("url");
 
 const CHROME = process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const FFMPEG = process.env.FFMPEG || "ffmpeg";
-const USAGE = "usage: node bake.js PAGE.html --out DIR [--name NAME] [--sound FILE.wav] [--fps 60] [--size 1080x1920] [--mux]";
+const USAGE = "usage: node bake.js PAGE.html --out DIR [--name NAME] [--sound FILE.wav] [--fps 60] [--size 1080x1920] [--crf 14] [--mux]";
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -50,8 +50,12 @@ function options(argv) {
 
   const [width, height] = (named.size || "1080x1920").split("x").map(Number);
   const fps = Number(named.fps || 60);
+  const crf = Number(named.crf ?? 14);
   if (!(width > 0 && height > 0 && fps > 0)) {
     throw new Error(`a size like 1080x1920 and a positive fps\n${USAGE}`);
+  }
+  if (!Number.isFinite(crf) || crf < 0 || crf > 51) {
+    throw new Error(`CRF must be between 0 and 51\n${USAGE}`);
   }
 
   const page = path.resolve(loose[0]);
@@ -63,6 +67,7 @@ function options(argv) {
     video: path.join(out, (named.name || path.basename(page, path.extname(page))) + ".mp4"),
     sound: named.sound ? path.resolve(named.sound) : null,
     fps,
+    crf,
     width,
     height,
     mux: !!named.mux,
@@ -185,7 +190,9 @@ function mux(o) {
     }
     args.push("-i", o.sound, "-c:a", "aac", "-b:a", "192k", "-shortest");
   }
-  args.push("-c:v", "libx264", "-preset", "slow", "-crf", "14", "-pix_fmt", "yuv420p", "-movflags", "+faststart", o.video);
+  // Keep the encoder's frame threading independent of the host CPU count.
+  args.push("-c:v", "libx264", "-threads", "8", "-preset", "slow", "-crf", String(o.crf), "-pix_fmt", "yuv420p",
+    "-movflags", "+faststart", o.video);
   execFileSync(FFMPEG, args, { stdio: "inherit", timeout: 240000 });
   console.log(o.video);
 }

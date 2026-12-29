@@ -11,6 +11,10 @@ baker that renders an HTML animation to that video.
   game loads). `Ended` is raised once when it goes.
 - **The game's part.** A game subclasses `IntroVideo` to say when else not to play (`ShouldPlay`: a benchmark, a bot)
   and to route `Sound`, the AudioSource the video's sound plays through: its mixer group, or its volume.
+- **Refresh rate.** A subclass can override `PlaybackRefreshRate` to request a refresh rate for the intro.
+  The player sets `Application.targetFrameRate` at playback start, and uses one VBlank per frame on desktop.
+  It restores the prior settings on completion, timeout, error, disable or scene unload. A subclass that
+  overrides `OnDisable` must call `base.OnDisable()`. The default leaves frame pacing to the game.
 - **Building it.** `IntroVideoBuilder.BuildInto<T>(scenePath, clip, layout, wire)` (editor only) builds the intro into
   a scene, replacing one built before, lets `wire` hook it to the game's objects, and saves the scene.
   `IntroVideoLayout` holds the root's name, the canvas's sorting order (over every other canvas of the first
@@ -28,7 +32,7 @@ baker that renders an HTML animation to that video.
 
 ## Wiring it in a game
 
-For a video generated at build time, override `SetSource(VideoPlayer)` to assign a URL and return whether playback can proceed. The [Baiyuandian package](../com.sharedkit.baiyuandian/README.md) supplies the studio animation and build integration.
+For a video generated at build time, override `SetSource(VideoPlayer)` to assign a URL and return whether playback can proceed. If several rates are available, choose the source before playback and request a display rate that is a multiple of the clip's rate. The [Baiyuandian package](../com.sharedkit.baiyuandian/README.md) supplies the studio animation and build integration.
 
 ```csharp
 // The game's own intro: when not to play, and where its sound goes.
@@ -59,7 +63,7 @@ doesn't import the `Tools~` folder; run it from the package (`Library/PackageCac
 or a checkout of this repo:
 
 ```bash
-node bake.js page.html --out baked --name intro --sound sound.wav [--fps 60] [--size 1080x1920]
+node bake.js page.html --out baked --name intro --sound sound.wav [--fps 60] [--size 1080x1920] [--crf 14]
 node bake.js page.html --out baked --name intro --sound sound.wav --mux   # the frames baked already, joined again
 ```
 

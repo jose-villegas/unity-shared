@@ -1,12 +1,12 @@
 {
   "name": "com.sharedkit.baiyuandian",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "displayName": "Baiyuandian Studio Intro",
-  "description": "Bakes the studio animation and speech into a cached video at player build time.",
+  "description": "Bakes the studio animation and speech into cached videos for different display refresh rates.",
   "unity": "6000.0",
   "license": "SEE LICENSE IN LICENSE.md",
   "dependencies": {
-    "com.sharedkit.introvideo": "0.2.0",
+    "com.sharedkit.introvideo": "0.3.0",
     "com.unity.ugui": "2.0.0"
   }
 }

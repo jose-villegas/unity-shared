@@ -38,13 +38,13 @@ namespace Shared.Baiyuandian.Editor
 
         internal static string Preview()
         {
-            var file = Output();
+            var file = Output(BaiyuandianIntro.BaseRate);
             return Ready(file) ? file : null;
         }
 
-        internal static string Video()
+        internal static string Video(int rate = BaiyuandianIntro.BaseRate)
         {
-            return EnsureVideo(Output(), Render);
+            return EnsureVideo(Output(rate), work => Render(work, rate));
         }
 
         internal static string EnsureVideo(string file, Action<string> render)
@@ -95,9 +95,9 @@ namespace Shared.Baiyuandian.Editor
             return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(manifest.ToString()))).Replace("-", "");
         }
 
-        private static string Output()
+        private static string Output(int rate)
         {
-            return Path.Combine(Cache, Fingerprint(Source, Baker) + ".mp4");
+            return Path.Combine(Cache, Fingerprint(Source, Baker) + "-" + rate + ".mp4");
         }
 
         private static bool Ready(string path)
@@ -130,10 +130,10 @@ namespace Shared.Baiyuandian.Editor
             }
         }
 
-        private static void Render(string work)
+        private static void Render(string work, int rate)
         {
             var node = Environment.GetEnvironmentVariable("NODE") ?? "node";
-            var start = new ProcessStartInfo(node, $"render.js \"{Baker}\" \"{work}\"")
+            var start = new ProcessStartInfo(node, $"render.js \"{Baker}\" \"{work}\" {rate}")
             {
                 WorkingDirectory = Source,
                 UseShellExecute = false,

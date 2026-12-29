@@ -14,6 +14,24 @@ namespace Shared.Baiyuandian.Tests
 {
     public class StudioTests
     {
+        [TestCase(60, 0, 120, 60, 60)]
+        [TestCase(90, 0, 120, 90, 90)]
+        [TestCase(120, 0, 120, 120, 120)]
+        [TestCase(120, 0, 90, 90, 120)]
+        [TestCase(120, 0, 60, 60, 120)]
+        [TestCase(120, 90, 90, 90, 90)]
+        [TestCase(90, 60, 60, 60, 60)]
+        [TestCase(60, 120, 120, 120, 120)]
+        [TestCase(144, 120, 120, 120, 120)]
+        [TestCase(144, 0, 120, 120, 144)]
+        [TestCase(165, 0, 120, 120, 165)]
+        public void ChooseRates_FitsVideoToDisplayAndDecoder(
+            int current, int alternative, int decoder, int video, int display)
+        {
+            var actual = BaiyuandianIntro.ChooseRates(current, new[] { alternative }, rate => rate <= decoder);
+            Assert.AreEqual((video, display), actual);
+        }
+
         [Test]
         public void BuildRecognizesAFirstSceneWithOnlyAGameSubclass()
         {

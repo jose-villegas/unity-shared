@@ -30,9 +30,10 @@ namespace Shared.IntroVideo
         private static bool played;
 
         private float deadline;
+        private (int FrameRate, int VSync)? previousPacing;
         private bool ended;
 
-        /// <summary>Raised once when the video goes: played out, failed or out of time. Not when it doesn't play at all.</summary>
+        /// <summary>Raised once when playback ends, including when a refresh-rate override is interrupted.</summary>
         public event Action Ended;
 
         /// <summary>Where the video's sound plays, for the game to route.</summary>
@@ -56,11 +57,16 @@ namespace Shared.IntroVideo
 
         protected virtual void Start()
         {
-            player.started += OnStarted;
-            player.loopPointReached += OnFinished;
-            player.errorReceived += OnError;
-            player.Play();
-            deadline = Time.unscaledTime + StartGrace;
+            BeginPlayback(PlaybackRefreshRate);
+            try
+            {
+                player.Play();
+            }
+            catch
+            {
+                End();
+                throw;
+            }
         }
 
         protected virtual void Update()
@@ -71,6 +77,17 @@ namespace Shared.IntroVideo
                 End();
             }
         }
+
+        protected virtual void OnDisable()
+        {
+            if (previousPacing.HasValue)
+            {
+                End();
+            }
+        }
+
+        /// <summary>The refresh rate to request during playback, or zero to keep the app's settings.</summary>
+        protected virtual int PlaybackRefreshRate => 0;
 
         /// <summary>Whether the video plays at this opening, beyond the package's own conditions. Read in Awake.</summary>
         protected virtual bool ShouldPlay()
@@ -88,6 +105,24 @@ namespace Shared.IntroVideo
         internal static bool Plays(bool playedAlready, bool hasClip, RuntimePlatform platform)
         {
             return !playedAlready && hasClip && platform != RuntimePlatform.WebGLPlayer;
+        }
+
+        internal void BeginPlayback(int refreshRate)
+        {
+            deadline = Time.unscaledTime + StartGrace;
+            player.started += OnStarted;
+            player.loopPointReached += OnFinished;
+            player.errorReceived += OnError;
+            if (refreshRate > 0)
+            {
+                previousPacing = (Application.targetFrameRate, QualitySettings.vSyncCount);
+                if (!Application.isMobilePlatform)
+                {
+                    // Desktop ignores targetFrameRate with VSync; one VBlank gives native pacing.
+                    QualitySettings.vSyncCount = 1;
+                }
+                Application.targetFrameRate = refreshRate;
+            }
         }
 
         // Enter Play Mode Options can keep statics between play sessions, and each one is an app opening.
@@ -126,8 +161,24 @@ namespace Shared.IntroVideo
             }
 
             ended = true;
-            Ended?.Invoke();
+            if (previousPacing is { } pacing)
+            {
+                previousPacing = null;
+                Application.targetFrameRate = pacing.FrameRate;
+                if (!Application.isMobilePlatform)
+                {
+                    QualitySettings.vSyncCount = pacing.VSync;
+                }
+            }
+            if (player != null)
+            {
+                player.started -= OnStarted;
+                player.loopPointReached -= OnFinished;
+                player.errorReceived -= OnError;
+                player.Stop();
+            }
             Destroy(gameObject);
+            Ended?.Invoke();
         }
     }
 }

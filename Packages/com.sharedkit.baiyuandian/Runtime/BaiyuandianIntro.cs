@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 using UnityEngine.UI;
@@ -9,12 +10,17 @@ namespace Shared.Baiyuandian
     public class BaiyuandianIntro : IntroVideo.IntroVideo
     {
         public const string FileName = "Baiyuandian.mp4";
+        internal const int BaseRate = 60;
+        internal static IReadOnlyList<int> FrameRates { get; } = Array.AsReadOnly(new[] { 120, 90, BaseRate });
         private const float LandscapeScale = 0.5f;
         private RectTransform picture;
+        private int refreshRate;
 
 #if UNITY_EDITOR
         public static Func<string> EditorPreview { get; set; }
 #endif
+
+        protected override int PlaybackRefreshRate => refreshRate;
 
         private void OnEnable()
         {
@@ -35,18 +41,66 @@ namespace Shared.Baiyuandian
 
         protected override bool SetSource(VideoPlayer source)
         {
+            var display = (int)Math.Round(Screen.currentResolution.refreshRateRatio.value);
 #if UNITY_EDITOR
             var path = EditorPreview?.Invoke();
             if (string.IsNullOrEmpty(path))
             {
                 return false;
             }
+            refreshRate = display;
 #else
-            var path = Application.streamingAssetsPath + "/" + FileName;
+#if UNITY_ANDROID
+            var rates = AndroidIntroRates.Choose(display);
+#else
+            var rates = ChooseRates(display, Array.Empty<int>(), _ => true);
+#endif
+            refreshRate = rates.Display;
+            var path = Application.streamingAssetsPath + "/" + VideoFileName(rates.Video);
 #endif
             source.source = VideoSource.Url;
             source.url = Path.IsPathRooted(path) ? new Uri(path).AbsoluteUri : path;
             return true;
+        }
+
+        internal static string VideoFileName(int rate)
+        {
+            return rate == BaseRate ? FileName : $"Baiyuandian-{rate}.mp4";
+        }
+
+        internal static (int Video, int Display) ChooseRates(
+            int current, IReadOnlyList<int> alternatives, Func<int, bool> canDecode)
+        {
+            var maximum = current;
+            foreach (var rate in alternatives)
+            {
+                maximum = Math.Max(maximum, rate);
+            }
+
+            foreach (var video in FrameRates)
+            {
+                if (video <= maximum && (video == BaseRate || canDecode(video)))
+                {
+                    return (video, BestDisplayRate(video, current, maximum, alternatives));
+                }
+            }
+
+            return (BaseRate, maximum);
+        }
+
+        private static int BestDisplayRate(int video, int current, int maximum, IReadOnlyList<int> alternatives)
+        {
+            // Use an even cadence when a matching mode exists; otherwise keep the fastest display mode.
+            var display = current % video == 0 ? current : 0;
+            foreach (var rate in alternatives)
+            {
+                if (rate % video == 0)
+                {
+                    display = Math.Max(display, rate);
+                }
+            }
+
+            return display > 0 ? display : maximum;
         }
     }
 }
