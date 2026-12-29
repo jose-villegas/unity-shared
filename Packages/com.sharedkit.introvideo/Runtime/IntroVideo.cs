@@ -335,6 +335,10 @@ namespace Shared.IntroVideo
 
             ended = true;
             playing = false;
+            if (notify && Debug.isDebugBuild)
+            {
+                Debug.Log("IntroVideo: playback-ending");
+            }
             ReleasePlayback();
             if (player != null)
             {
