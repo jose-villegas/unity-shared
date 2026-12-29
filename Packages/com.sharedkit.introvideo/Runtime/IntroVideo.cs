@@ -132,6 +132,9 @@ namespace Shared.IntroVideo
         /// <summary>Apply playback resources immediately before calling Play.</summary>
         protected virtual void OnPlaybackStarting() { }
 
+        /// <summary>Playback reached a terminal state and its resources and pacing have been restored.</summary>
+        protected virtual void OnPlaybackEnded() { }
+
         /// <summary>Whether the video plays at this opening, beyond the package's own conditions. Read in Awake.</summary>
         protected virtual bool ShouldPlay()
         {
@@ -329,6 +332,7 @@ namespace Shared.IntroVideo
             Destroy(gameObject);
             if (notify)
             {
+                OnPlaybackEnded();
                 Ended?.Invoke();
             }
         }

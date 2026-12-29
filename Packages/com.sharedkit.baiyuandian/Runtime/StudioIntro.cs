@@ -8,10 +8,9 @@ namespace Shared.Baiyuandian
     {
         protected override bool PrepareEarly => true;
 
-        protected override void Awake()
+        protected override void OnPlaybackEnded()
         {
-            Ended += StudioOpening.Finish;
-            base.Awake();
+            StudioOpening.Finish();
         }
 
         protected override void OnUnavailable()

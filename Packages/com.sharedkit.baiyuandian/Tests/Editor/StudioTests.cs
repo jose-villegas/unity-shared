@@ -1,6 +1,7 @@
 using System.Collections;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
 using Shared.Baiyuandian.Editor;
 using Shared.IntroVideo.Editor;
@@ -15,6 +16,8 @@ namespace Shared.Baiyuandian.Tests
 {
     public class StudioTests
     {
+        private static readonly string[] TerminalFailures = { "error", "timeout" };
+
         [TestCase(60, 0, 120, 60, 60)]
         [TestCase(90, 0, 120, 90, 90)]
         [TestCase(120, 0, 120, 120, 120)]
@@ -164,6 +167,62 @@ namespace Shared.Baiyuandian.Tests
             {
                 EditorSceneManager.ClosePreviewScene(scene);
             }
+        }
+
+        [UnityTest]
+        public IEnumerator StandaloneSceneFinishesAfterPlaybackFailure([ValueSource(nameof(TerminalFailures))] string failure)
+        {
+            yield return new EnterPlayMode();
+            var introType = typeof(Shared.IntroVideo.IntroVideo);
+            const BindingFlags callbacks = BindingFlags.Instance | BindingFlags.NonPublic;
+            var previousRate = Application.targetFrameRate;
+            var previousSync = QualitySettings.vSyncCount;
+            var warn = Shared.IntroVideo.IntroVideoLog.Warn;
+            var root = new GameObject("Studio failure test");
+            root.SetActive(false);
+            try
+            {
+                Shared.IntroVideo.IntroVideoLog.Warn = _ => { };
+                var player = root.AddComponent<VideoPlayer>();
+                var intro = root.AddComponent<StudioIntro>();
+                var settings = new SerializedObject(intro);
+                settings.FindProperty("player").objectReferenceValue = player;
+                settings.ApplyModifiedPropertiesWithoutUndo();
+                var notifications = 0;
+                StudioOpening.FinishedChanged += () =>
+                {
+                    notifications++;
+                    Assert.IsTrue(StudioOpening.Finished);
+                    Assert.AreEqual(previousRate, Application.targetFrameRate);
+                    Assert.AreEqual(previousSync, QualitySettings.vSyncCount);
+                };
+                Assert.IsFalse(StudioOpening.Finished);
+                introType.GetMethod("BeginPlayback", callbacks).Invoke(intro, new object[] { 120 });
+                Assert.AreEqual(120, Application.targetFrameRate);
+
+                if (failure == "error")
+                {
+                    introType.GetMethod("OnError", callbacks).Invoke(intro, new object[] { player, "test decoder error" });
+                }
+                else
+                {
+                    introType.GetField("deadline", callbacks).SetValue(intro, -1f);
+                    introType.GetMethod("Update", callbacks).Invoke(intro, null);
+                }
+
+                Assert.IsTrue(StudioOpening.Finished);
+                Assert.AreEqual(1, notifications);
+                introType.GetMethod("OnFinished", callbacks).Invoke(intro, new object[] { player });
+                Assert.AreEqual(1, notifications, "A later native callback must not signal another handoff.");
+            }
+            finally
+            {
+                Application.targetFrameRate = previousRate;
+                QualitySettings.vSyncCount = previousSync;
+                Shared.IntroVideo.IntroVideoLog.Warn = warn;
+                if (root != null) { Object.DestroyImmediate(root); }
+            }
+            yield return new ExitPlayMode();
         }
 
         [UnityTest]
