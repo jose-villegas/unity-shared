@@ -9,7 +9,7 @@ namespace Shared.Persistence
 {
     /// <summary>
     /// Carries out the requests to one document, one after another. Requests to a backend on the device run through on
-    /// the thread that takes them up: the caller's, or for an ordinary save a worker's.
+    /// the thread that takes them up: the caller's, or a worker's for an ordinary save and a load that asks for one.
     /// </summary>
     internal sealed class SaveDocument<T> : OpenDocument, ISaveDocument<T> where T : class
     {
@@ -17,7 +17,7 @@ namespace Shared.Persistence
         private readonly ISaveFormat format;
         private readonly SaveType<T> type;
         private readonly bool inline;
-        private readonly bool savesOnWorker;
+        private readonly bool hasWorker;
 
         // Guards the queue; never held while anything runs.
         private readonly object queueGate = new();
@@ -61,10 +61,7 @@ namespace Shared.Persistence
             this.format = format;
             this.type = type;
             inline = (backend.Traits & BackendTraits.Inline) != 0;
-#if !UNITY_WEBGL || UNITY_EDITOR
-            // The web has no threads.
-            savesOnWorker = inline && (backend.Traits & BackendTraits.AnyThread) != 0;
-#endif
+            hasWorker = CanUseWorker(backend);
         }
 
         public Task<SaveAnswer<T>> LoadAsync(CancellationToken ct = default)
@@ -72,9 +69,14 @@ namespace Shared.Persistence
             return Ask(Kind.Load, null, ct);
         }
 
+        public Task<SaveAnswer<T>> LoadOnWorkerAsync(CancellationToken ct = default)
+        {
+            return Ask(Kind.Load, null, ct, hasWorker);
+        }
+
         public Task<SaveAnswer<T>> SaveAsync(T whole, CancellationToken ct = default)
         {
-            return Ask(Kind.Save, whole ?? throw new ArgumentNullException(nameof(whole)), ct);
+            return Ask(Kind.Save, whole ?? throw new ArgumentNullException(nameof(whole)), ct, hasWorker);
         }
 
         public Task<SaveAnswer<T>> DeleteAsync(CancellationToken ct = default)
@@ -123,7 +125,7 @@ namespace Shared.Persistence
             }
         }
 
-        private Task<SaveAnswer<T>> Ask(Kind kind, T value, CancellationToken ct)
+        private Task<SaveAnswer<T>> Ask(Kind kind, T value, CancellationToken ct, bool onWorker = false)
         {
             if (ct.IsCancellationRequested)
             {
@@ -135,7 +137,7 @@ namespace Shared.Persistence
             {
                 _ = PumpAsync();
             }
-            else if (savesOnWorker && kind == Kind.Save)
+            else if (onWorker)
             {
                 Task.Run(Drain);
             }
@@ -147,7 +149,7 @@ namespace Shared.Persistence
             var told = TellAsync(answer, asked);
 
             // A save that a worker makes has to be complete after a flush, when the game's code may not run any more.
-            return savesOnWorker && kind == Kind.Save ? answer : told;
+            return onWorker && kind == Kind.Save ? answer : told;
         }
 
         /// <summary>

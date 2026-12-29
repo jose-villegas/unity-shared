@@ -19,6 +19,14 @@ namespace Shared.Persistence
         Task<SaveAnswer<T>> LoadAsync(CancellationToken ct = default);
 
         /// <summary>
+        /// The same without holding up the caller, for a screen that is shown meanwhile. Over a backend that is
+        /// <see cref="BackendTraits.Inline"/> and may be called from <see cref="BackendTraits.AnyThread"/> a worker reads
+        /// the save and runs the type's upgrades, so these must not touch Unity objects. Over any other backend it is
+        /// <see cref="LoadAsync"/>. Another request that needs its answer on return waits for it.
+        /// </summary>
+        Task<SaveAnswer<T>> LoadOnWorkerAsync(CancellationToken ct = default);
+
+        /// <summary>
         /// Stores the document if what is stored is still what the game last loaded, saved or was told of
         /// (<see cref="Rebase(SaveAnswer{T})"/>), or if nothing is stored and it knows of nothing.
         /// <para>

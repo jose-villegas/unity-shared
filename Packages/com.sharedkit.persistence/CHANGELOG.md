@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- `LoadOnWorkerAsync` and `ListOnWorkerAsync` read saves on the device without holding up the main thread. A game's own
+  `ISaves` or `ISaveDocument` has to add them; backends stay as they are.
+
 ## 0.1.0
 
 The first version.

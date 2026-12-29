@@ -16,6 +16,12 @@ namespace Shared.Persistence
         Task<SaveList> ListAsync(string prefix, CancellationToken ct = default);
 
         /// <summary>
+        /// The same without holding up the caller, where <see cref="ISaveDocument{T}.LoadOnWorkerAsync"/> doesn't
+        /// either. A backend may have to read every save for it.
+        /// </summary>
+        Task<SaveList> ListOnWorkerAsync(string prefix, CancellationToken ct = default);
+
+        /// <summary>
         /// Done once everything asked for so far has its answer. For when the app goes away: over a backend that is
         /// <see cref="BackendTraits.Inline"/> it does the work itself and has finished when it returns. Over a server
         /// it can only be waited for.

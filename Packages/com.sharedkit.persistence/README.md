@@ -39,6 +39,9 @@ what happened, and the game decides what to do about it.**
 - **Threads.** Call it from the main thread. A backend on the device that allows it writes ordinary saves on another, so
   hand over a document the game no longer changes. The type's `Check` and the format run there too: nothing of Unity's
   in them but `JsonUtility`.
+- **While a screen is shown,** `LoadOnWorkerAsync` and `ListOnWorkerAsync` read such a backend on another thread too, and
+  the code behind the await is back on the main one. The type's upgrades then run on that thread as well. `LoadAsync` and
+  `ListAsync` have finished when they return, which a save on the way out may need.
 - **The web** has no threads and the package waits without them, but nothing of it has been tried in a web player yet.
 
 ## Settings
