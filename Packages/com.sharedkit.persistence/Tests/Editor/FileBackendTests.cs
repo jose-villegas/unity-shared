@@ -240,6 +240,57 @@ namespace Shared.Persistence.Tests
             Assert.AreEqual(2, SavesTests.Current(await new Saves(Reopen(Backend)).Open(Type).LoadAsync()));
         }
 
+        [Test]
+        public async Task ADamagedSaveAfterOneOfANewerVersionCountsAsNewer()
+        {
+            await Write("fleet", "not a save", await Write("fleet", "save 1 json 9 id 0\n{}", null));
+            var files = new[] { File.ReadAllBytes(FirstCopy), File.ReadAllBytes(SecondCopy) };
+            var document = new Saves(Backend).Open(Type);
+            Assert.AreEqual(SaveStatus.NewerVersion, (await document.LoadAsync()).Status);
+            Assert.AreEqual(SaveStatus.NewerVersion, (await document.SaveAsync(new SavesTests.Purse { Cash = 1 })).Status);
+            CollectionAssert.AreEqual(files, new[] { File.ReadAllBytes(FirstCopy), File.ReadAllBytes(SecondCopy) });
+        }
+
+        // The state before it is whole, but the game can't read that one either.
+        [Test]
+        public async Task AFullDiskDoesNotBringBackWhatWasGivenUp([Values("damaged", "copy 2 of a later package")] string given)
+        {
+            await Write("fleet", "second", await Write("fleet", "not a save", null));
+            File.WriteAllText(SecondCopy, given);
+            var disk = new FileBackend(folder) { BeforeFinishing = () => throw new IOException("full") };
+            var document = new Saves(disk).Open(Type);
+            document.GiveUp(await document.LoadAsync());
+            Assert.AreEqual(SaveStatus.Failed, (await document.SaveAsync(new SavesTests.Purse { Cash = 1 })).Status);
+            disk.BeforeFinishing = null;
+            Assert.AreEqual(SaveStatus.Done, (await document.SaveAsync(new SavesTests.Purse { Cash = 2 })).Status);
+            Assert.AreEqual(2, SavesTests.Current(await new Saves(Reopen(Backend)).Open(Type).LoadAsync()));
+        }
+
+        // The app is gone when the new save is stored and the file it replaces is still there. That one stays what is stored,
+        // and a damaged one offers the new save as the state before it.
+        [Test]
+        public async Task GoneBeforeWhatWasGivenUpIsDeletedTheNextSaveStillWorks(
+            [Values("damaged", "copy 2 of a later package")] string given)
+        {
+            await Write("fleet", "first", null);
+            File.WriteAllText(FirstCopy, given);
+            var document = new Saves(Backend).Open(Type);
+            document.GiveUp(await document.LoadAsync());
+            Assert.AreEqual(SaveStatus.Done, (await document.SaveAsync(new SavesTests.Purse { Cash = 1 })).Status);
+            Assert.IsFalse(File.Exists(FirstCopy));
+            File.WriteAllText(FirstCopy, given);
+
+            document = new Saves(Reopen(Backend)).Open(Type);
+            var loaded = await document.LoadAsync();
+            var isDamaged = given == "damaged";
+            Assert.AreEqual(isDamaged ? SaveStatus.Unreadable : SaveStatus.NewerVersion, loaded.Status);
+            Assert.AreEqual(isDamaged, loaded.TryGetCurrent(out var offered));
+            Assert.AreEqual(isDamaged ? 1 : (int?)null, offered?.Value.Cash);
+            document.GiveUp(loaded);
+            Assert.AreEqual(SaveStatus.Done, (await document.SaveAsync(new SavesTests.Purse { Cash = 2 })).Status);
+            Assert.AreEqual(2, SavesTests.Current(await new Saves(Reopen(Backend)).Open(Type).LoadAsync()));
+        }
+
         // Nobody knows which of them was the later one, and a new save has to count more than either.
         [Test]
         public async Task TwoDamagedFilesAreReplacedByOneSave()

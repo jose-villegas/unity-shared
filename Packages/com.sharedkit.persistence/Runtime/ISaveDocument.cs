@@ -60,7 +60,8 @@ namespace Shared.Persistence
         /// The player gives up a save that is <see cref="SaveStatus.Unreadable"/> or of a
         /// <see cref="SaveStatus.NewerVersion"/>, with the state before it: the next save takes its place in one step, if
         /// what is stored is still exactly what this answer was about. Until that save is stored, a state before it that
-        /// can be read stays.
+        /// can be read stays. A game's own backend that itself refuses to write over damage takes no such save: there,
+        /// delete what was given up.
         /// </summary>
         void GiveUp(SaveAnswer<T> seen);
 

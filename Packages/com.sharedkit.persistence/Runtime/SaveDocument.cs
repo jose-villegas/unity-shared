@@ -42,8 +42,11 @@ namespace Shared.Persistence
         private readonly HashSet<string> unanswered = new();
 
         // The basis is one that the game gave up, and the state before it, which is stored again if replacing it fails.
+        // That one is kept if the game can read it.
         private bool replacing;
+        private bool keepsFallback;
         private string fallback;
+        private string beforeUnreadable;
 
         // Where a save that couldn't be set aside to the end was going to.
         private string asideName;
@@ -319,7 +322,7 @@ namespace Shared.Persistence
             while (true)
             {
                 var answer = await BackendCall(() => replacing && backend is IReplacingBackend store
-                    ? store.ReplaceAsync(type.Name, bytes, basis, fallback != null)
+                    ? store.ReplaceAsync(type.Name, bytes, basis, keepsFallback)
                     : backend.WriteAsync(type.Name, bytes, basis), SaveStatus.NoAnswer);
                 switch (answer.Status)
                 {
@@ -506,9 +509,9 @@ namespace Shared.Persistence
                 {
                     if (request.IsGivenUp)
                     {
-                        var before = unseen.TryGetCurrent(out var state) ? state.Revision : null;
+                        var isReadable = unseen.TryGetCurrent(out _);
                         Know(unreadable);
-                        (replacing, fallback) = (true, before);
+                        (replacing, keepsFallback, fallback) = (true, isReadable, beforeUnreadable);
                         return;
                     }
 
@@ -550,7 +553,7 @@ namespace Shared.Persistence
             knownSince = ++clock;
             basis = revision;
             removable = revision;
-            (replacing, fallback) = (false, null);
+            (replacing, keepsFallback, fallback) = (false, false, null);
             unseen = null;
             unanswered.Clear();
         }
@@ -583,12 +586,19 @@ namespace Shared.Persistence
         {
             basis = read.Revision;
             removable = read.Revision;
-            (replacing, fallback) = (false, null);
+            (replacing, keepsFallback, fallback) = (false, false, null);
         }
 
         /// <summary>Holds later saves back until the game has seen what is stored.</summary>
         private async Task<SaveAnswer<T>> HoldAsync(SaveStatus status, Reading read, string detail)
         {
+            var before = IsKept(read.Status) ? await ReadAsync(true) : new Reading { Status = SaveStatus.Missing };
+            if (before.Status != SaveStatus.Done && before.Status != SaveStatus.Missing && !IsKept(before.Status))
+            {
+                // It may be a good one, so nobody can give the save up yet. The next request looks again.
+                return new SaveAnswer<T>(before.Status, detail: read.Detail + " " + ProblemBefore(before));
+            }
+
             heldSince = ++clock;
             if (read.Status == SaveStatus.Done)
             {
@@ -601,10 +611,12 @@ namespace Shared.Persistence
             else if (IsKept(read.Status))
             {
                 unreadable = read.Revision;
-                var before = read.Status == SaveStatus.Unreadable ? await ReadAsync(true) : default;
-                var isProblem = before.Status != SaveStatus.Done && before.Status != SaveStatus.Missing;
-                unseen = new SaveAnswer<T>(read.Status, before.State,
-                    detail: isProblem ? read.Detail + " " + ProblemBefore(before) : read.Detail);
+                beforeUnreadable = before.Revision;
+
+                // A state before it that a later version can read is lost with it, so that is what the game is told.
+                var isNewer = read.Status == SaveStatus.NewerVersion || before.Status == SaveStatus.NewerVersion;
+                unseen = new SaveAnswer<T>(isNewer ? SaveStatus.NewerVersion : read.Status, isNewer ? null : before.State,
+                    detail: IsKept(before.Status) ? read.Detail + " " + ProblemBefore(before) : read.Detail);
             }
             else
             {

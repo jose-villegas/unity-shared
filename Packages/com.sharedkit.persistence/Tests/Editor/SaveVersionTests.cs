@@ -170,9 +170,10 @@ namespace Shared.Persistence.Tests
             await SaveThenDamage();
             var document = new Saves(new WithoutOlder(server)).Open(Third());
             var loaded = await document.LoadAsync();
-            Assert.AreEqual(SaveStatus.Unreadable, loaded.Status);
-            Assert.IsFalse(loaded.TryGetCurrent(out _));
-            Assert.That(loaded.Detail, Does.Contain("locked"), "Not the same as having none");
+            Assert.AreEqual(SaveStatus.Failed, loaded.Status, "Not the same as having none");
+            Assert.That(loaded.Detail, Does.Contain("locked"));
+            Assert.That(() => document.GiveUp(loaded), Throws.ArgumentException);
+            Assert.AreEqual(SaveStatus.Failed, (await document.SaveAsync(new Purse { Text = "9" })).Status);
 
             var aside = await document.SetAsideAsync();
             Assert.AreEqual(SaveStatus.Failed, aside.Status);

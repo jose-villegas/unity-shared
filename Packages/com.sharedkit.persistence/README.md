@@ -18,7 +18,9 @@ what happened, and the game decides what to do about it.**
   game's own.
 - **`Unreadable` and `NewerVersion`** stay as they are and aren't saved over, unless the player gives one up: after
   `GiveUp` with the answer that told of it, the next save replaces exactly that one in one step. If that save fails or is
-  cut off, a state before it that can be read is still there. `SetAsideAsync` moves one to a name of its
+  cut off, a state before it that can be read is still there. A save counts as `NewerVersion` too if it is damaged and the
+  state before it is of a newer one, and as `Failed` while that state can't be looked at. Over a backend of your own that
+  itself refuses to write over damage, `GiveUp` can't replace anything: delete instead. `SetAsideAsync` moves one to a name of its
   own, which the answer's `Detail` gives, and the state before it to the same name with `-older` behind it. It moves
   nothing unless both are kept. `ListAsync("fleet.kept-")` finds them again.
 - **Versions.** Raise a document's version whenever losing a new field would matter. An older build reads a save of the

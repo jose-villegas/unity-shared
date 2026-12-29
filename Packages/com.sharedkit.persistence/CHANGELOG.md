@@ -6,6 +6,8 @@
   `ISaves` or `ISaveDocument` has to add them; backends stay as they are.
 - `GiveUp` lets the next save replace an unreadable save, without a delete before it. An own `ISaveDocument` has to add
   it too.
+- A damaged save whose older state is of a newer version now counts as `NewerVersion`, and as `Failed` while that state
+  can't be looked at.
 
 ## 0.1.0
 
