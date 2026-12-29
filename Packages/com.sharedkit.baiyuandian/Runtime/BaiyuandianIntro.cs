@@ -27,13 +27,12 @@ namespace Shared.Baiyuandian
         protected override int PlaybackRefreshRate => refreshRate;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
-        protected override void Start()
+        protected override void OnPlaybackStarting()
         {
             if (videoRate > BaseRate)
             {
                 surfaceRate = AndroidIntroSurfaceRate.Request(videoRate);
             }
-            base.Start();
         }
 
         protected override void ReleasePlayback()

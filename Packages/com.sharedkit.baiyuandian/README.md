@@ -7,7 +7,11 @@ Install both Git dependencies in `Packages/manifest.json`:
 "com.sharedkit.baiyuandian": "https://github.com/jose-villegas/unity-shared.git?path=/Packages/com.sharedkit.baiyuandian#baiyuandian/v0.2.0"
 ```
 
-In the first scene use **Tools → Baiyuandian → Add intro to active scene**, then save. Include an AudioListener. Keep menu input disabled while the intro is active. The shared player shows the video once per launch and skips WebGL. The picture uses 50% of its fitted width and height in landscape and the full fit in portrait. The black backdrop always fills the screen.
+1. Put `Packages/com.sharedkit.baiyuandian/Runtime/Studio.unity` first in the build's scene list.
+2. Subscribe to `StudioOpening.FinishedChanged` and check `StudioOpening.Finished` after subscribing in case it has already finished.
+3. On `Finished`, unsubscribe and launch your own game scene. WebGL and a missing Editor preview finish without playing.
+
+The scene handles its own picture and audio, with no skip input. The picture uses 50% of its fitted width and height in landscape and the full fit in portrait. Existing games embedding the intro can continue to use **Tools → Baiyuandian → Add intro to active scene**.
 
 The first player build renders the original SVG animation with its mixed speech and door sound at 1920 × 1080 in 60, 90 and 120 fps. It needs Node 22+, Chrome and ffmpeg with libx264 and AAC. Set `NODE`, `CHROME` and `FFMPEG` to executable paths if needed. Chrome defaults to its Windows Program Files location.
 

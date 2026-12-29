@@ -1,5 +1,6 @@
 using System.Collections;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using Shared.Baiyuandian.Editor;
 using Shared.IntroVideo.Editor;
@@ -30,6 +31,29 @@ namespace Shared.Baiyuandian.Tests
         {
             var actual = BaiyuandianIntro.ChooseRates(current, new[] { alternative }, rate => rate <= decoder);
             Assert.AreEqual((video, display), actual);
+        }
+
+        [Test]
+        public void StandaloneSceneUsesAnIsolatedPlayerAndIsRecognizedByTheBuild()
+        {
+            const string path = "Packages/com.sharedkit.baiyuandian/Runtime/Studio.unity";
+            Assert.IsTrue(StudioBuilder.UsesIntro(path));
+            var scene = EditorSceneManager.OpenPreviewScene(path);
+            try
+            {
+                var roots = scene.GetRootGameObjects();
+                var intro = roots.Select(root => root.GetComponent<StudioIntro>()).Single(view => view != null);
+                var camera = roots.Select(root => root.GetComponent<Camera>()).Single(view => view != null);
+                Assert.AreEqual(0, camera.cullingMask);
+                Assert.IsFalse(camera.allowHDR || camera.allowMSAA);
+                Assert.IsNotNull(intro.GetComponent<AudioListener>());
+                Assert.AreSame(intro.Sound, intro.GetComponent<VideoPlayer>().GetTargetAudioSource(0));
+                Assert.IsFalse(intro.GetComponentInChildren<RawImage>().raycastTarget);
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(scene);
+            }
         }
 
         [Test]

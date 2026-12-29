@@ -38,6 +38,8 @@ namespace Shared.IntroVideo
         private bool retried;
         private bool retryPending;
         private bool ended;
+        private bool startRequested;
+        private bool prepared;
 
         /// <summary>Raised once on completion, timeout or playback error. Never raised during teardown.</summary>
         public event Action Ended;
@@ -55,16 +57,30 @@ namespace Shared.IntroVideo
                 // Inactive first, so its Start never runs.
                 gameObject.SetActive(false);
                 Destroy(gameObject);
+                OnUnavailable();
                 return;
             }
 
             played = true;
+            if (PrepareEarly)
+            {
+                WatchPlayback();
+                Prepare();
+            }
         }
 
         protected virtual void Start()
         {
+            if (ended)
+            {
+                return;
+            }
             BeginPlayback(PlaybackRefreshRate);
-            Play();
+            startRequested = true;
+            if (!retryPending && (!PrepareEarly || prepared))
+            {
+                Play();
+            }
         }
 
         protected virtual void Update()
@@ -77,7 +93,14 @@ namespace Shared.IntroVideo
             else if (retryPending)
             {
                 retryPending = false;
-                Play();
+                if (PrepareEarly)
+                {
+                    Prepare();
+                }
+                else
+                {
+                    Play();
+                }
             }
         }
 
@@ -99,6 +122,15 @@ namespace Shared.IntroVideo
 
         /// <summary>The refresh rate to request during playback, or zero to keep the app's settings.</summary>
         protected virtual int PlaybackRefreshRate => 0;
+
+        /// <summary>Start decoder preparation during Awake, before the first scene frame.</summary>
+        protected virtual bool PrepareEarly => false;
+
+        /// <summary>The opening has no playable source on this platform or in this session.</summary>
+        protected virtual void OnUnavailable() { }
+
+        /// <summary>Apply playback resources immediately before calling Play.</summary>
+        protected virtual void OnPlaybackStarting() { }
 
         /// <summary>Whether the video plays at this opening, beyond the package's own conditions. Read in Awake.</summary>
         protected virtual bool ShouldPlay()
@@ -136,13 +168,10 @@ namespace Shared.IntroVideo
 
         internal void BeginPlayback(int refreshRate)
         {
-            playing = true;
-            deadline = Time.unscaledTime + StartGrace;
-            sentFrameEvents = player.sendFrameReadyEvents;
-            player.frameReady += OnFirstFrame;
-            player.sendFrameReadyEvents = true;
-            player.loopPointReached += OnFinished;
-            player.errorReceived += OnError;
+            if (!playing)
+            {
+                WatchPlayback();
+            }
             if (refreshRate > 0)
             {
                 frameRateOverride = (Application.targetFrameRate, refreshRate);
@@ -156,10 +185,51 @@ namespace Shared.IntroVideo
             }
         }
 
+        private void WatchPlayback()
+        {
+            playing = true;
+            deadline = Time.unscaledTime + StartGrace;
+            sentFrameEvents = player.sendFrameReadyEvents;
+            player.frameReady += OnFirstFrame;
+            player.sendFrameReadyEvents = true;
+            player.loopPointReached += OnFinished;
+            player.errorReceived += OnError;
+            if (PrepareEarly)
+            {
+                player.prepareCompleted += OnPrepared;
+            }
+        }
+
+        private void Prepare()
+        {
+            try
+            {
+                player.Prepare();
+            }
+            catch (Exception exception)
+            {
+                OnError(player, exception.Message);
+            }
+        }
+
+        private void OnPrepared(VideoPlayer source)
+        {
+            if (retryPending || ended)
+            {
+                return;
+            }
+            prepared = true;
+            if (startRequested)
+            {
+                Play();
+            }
+        }
+
         private void Play()
         {
             try
             {
+                OnPlaybackStarting();
                 PlayVideo(player);
             }
             catch (Exception exception)
@@ -206,6 +276,7 @@ namespace Shared.IntroVideo
             {
                 retried = true;
                 retryPending = true;
+                prepared = false;
                 try
                 {
                     if (TrySetFallbackSource(source))
@@ -249,6 +320,10 @@ namespace Shared.IntroVideo
                 }
                 player.loopPointReached -= OnFinished;
                 player.errorReceived -= OnError;
+                if (PrepareEarly)
+                {
+                    player.prepareCompleted -= OnPrepared;
+                }
             }
             // Destroy the view and player together so the last shown texture stays intact until they leave.
             Destroy(gameObject);
