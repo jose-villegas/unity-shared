@@ -751,10 +751,20 @@ namespace Shared.Persistence.Tests
                 return Task.FromResult(new SaveAnswer<SettingsSave>(SaveStatus.Missing, nothingStored: true));
             }
 
+            public Task<SaveAnswer<SettingsSave>> LoadOnWorkerAsync(CancellationToken ct = default)
+            {
+                throw new NotSupportedException();
+            }
+
             public Task<SaveAnswer<SettingsSave>> SaveAsync(SettingsSave whole, CancellationToken ct = default)
             {
                 Saves.Add(new TaskCompletionSource<SaveAnswer<SettingsSave>>());
                 return Saves[Saves.Count - 1].Task;
+            }
+
+            public void GiveUp(SaveAnswer<SettingsSave> seen)
+            {
+                throw new NotSupportedException();
             }
 
             public void Rebase(SaveAnswer<SettingsSave> seen)
@@ -776,6 +786,11 @@ namespace Shared.Persistence.Tests
             }
 
             public Task<SaveList> ListAsync(string prefix, CancellationToken ct = default)
+            {
+                throw new NotSupportedException();
+            }
+
+            public Task<SaveList> ListOnWorkerAsync(string prefix, CancellationToken ct = default)
             {
                 throw new NotSupportedException();
             }
