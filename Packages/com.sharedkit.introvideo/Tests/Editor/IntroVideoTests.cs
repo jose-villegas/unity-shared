@@ -22,6 +22,9 @@ namespace Shared.IntroVideo.Tests
             public int Fallbacks { get; private set; }
             public string PlayedUrl { get; private set; }
             public int Releases { get; private set; }
+            public bool ReleasePending { get; set; }
+            public int CancelledReleases { get; private set; }
+            public int? RateAtEnd { get; private set; }
 
             protected override void Awake() { }
             protected override void Start() { }
@@ -34,6 +37,19 @@ namespace Shared.IntroVideo.Tests
             protected override void ReleasePlayback()
             {
                 Releases++;
+            }
+
+            protected override bool PlaybackReleased => !ReleasePending;
+
+            protected override void CancelPendingRelease()
+            {
+                CancelledReleases++;
+                ReleasePending = false;
+            }
+
+            public void RecordEnd()
+            {
+                RateAtEnd = Application.targetFrameRate;
             }
 
             protected override bool TrySetFallbackSource(VideoPlayer source)
@@ -163,6 +179,44 @@ namespace Shared.IntroVideo.Tests
                 Application.targetFrameRate = originalRate;
                 QualitySettings.vSyncCount = originalSync;
                 IntroVideoLog.Warn = warn;
+            }
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator HandoffWaitsForReleaseAndDisarmsAReleaseThatNeverArrives()
+        {
+            yield return new EnterPlayMode();
+            var originalRate = Application.targetFrameRate;
+            var originalSync = QualitySettings.vSyncCount;
+            try
+            {
+                foreach (var acknowledge in new[] { true, false })
+                {
+                    Application.targetFrameRate = 47;
+                    var (intro, player) = CreateIntro(SceneManager.GetActiveScene());
+                    intro.ReleasePending = true;
+                    intro.Ended += intro.RecordEnd;
+                    intro.BeginPlayback(120);
+                    Send(intro, "OnFinished", player);
+                    Assert.IsNull(intro.RateAtEnd);
+                    Assert.AreEqual(120, Application.targetFrameRate);
+                    if (acknowledge)
+                    {
+                        intro.ReleasePending = false;
+                    }
+                    for (var frame = 0; frame < 5 && intro.RateAtEnd == null; frame++)
+                    {
+                        yield return null;
+                    }
+                    Assert.AreEqual(47, intro.RateAtEnd);
+                    Assert.AreEqual(acknowledge ? 0 : 1, intro.CancelledReleases);
+                }
+            }
+            finally
+            {
+                Application.targetFrameRate = originalRate;
+                QualitySettings.vSyncCount = originalSync;
             }
             yield return new ExitPlayMode();
         }

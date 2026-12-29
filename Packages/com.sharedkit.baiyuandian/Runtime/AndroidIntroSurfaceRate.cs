@@ -1,5 +1,6 @@
 #if UNITY_ANDROID && !UNITY_EDITOR
 using System;
+using System.Threading;
 using UnityEngine;
 using UnityEngine.Android;
 using UnityEngine.Scripting;
@@ -12,13 +13,20 @@ namespace Shared.Baiyuandian
         private const int DefaultCompatibility = 0;
         private const int FixedSource = 1;
         private const int SeamlessOnly = 0;
+        private const int Active = 0;
+        private const int ClearQueued = 1;
+        private const int Clearing = 2;
+        private const int ClearAbandoned = 3;
+        private const int ClearFinished = 4;
 
         private readonly AndroidJavaObject activity;
         private readonly AndroidJavaObject unityPlayer;
         private readonly int rate;
         private AndroidJavaObject holder;
         private bool voted;
-        private volatile bool disposed;
+        private int releaseState;
+
+        internal bool Released => Volatile.Read(ref releaseState) == ClearFinished;
 
         private AndroidIntroSurfaceRate(AndroidJavaObject activity, AndroidJavaObject unityPlayer, int rate)
             : base("android.view.SurfaceHolder$Callback")
@@ -52,14 +60,27 @@ namespace Shared.Baiyuandian
 
         public void Dispose()
         {
-            disposed = true;
+            if (Interlocked.CompareExchange(ref releaseState, ClearQueued, Active) != Active)
+            {
+                return;
+            }
             try
             {
-                activity.Call("runOnUiThread", (AndroidJavaRunnable)Detach);
+                activity.Call("runOnUiThread", (AndroidJavaRunnable)ReleaseOnUiThread);
             }
             catch (Exception)
             {
                 // The window can already be gone when Unity shuts down.
+                Volatile.Write(ref releaseState, ClearFinished);
+            }
+        }
+
+        internal void CancelPendingClear()
+        {
+            if (Interlocked.CompareExchange(ref releaseState, ClearAbandoned, ClearQueued) == ClearQueued &&
+                Debug.isDebugBuild)
+            {
+                Debug.Log("Baiyuandian intro: Android surface clear did not reach the UI thread before handoff.");
             }
         }
 
@@ -70,7 +91,7 @@ namespace Shared.Baiyuandian
         public void surfaceChanged(AndroidJavaObject unused, int format, int width, int height)
         {
             // Unity can rebuild the surface as the game switches to landscape during startup.
-            Apply(rate);
+            ApplyVote();
         }
 
         [Preserve]
@@ -81,7 +102,7 @@ namespace Shared.Baiyuandian
 
         private void Attach()
         {
-            if (disposed)
+            if (Volatile.Read(ref releaseState) != Active)
             {
                 return;
             }
@@ -90,10 +111,40 @@ namespace Shared.Baiyuandian
                 using var view = unityPlayer.Call<AndroidJavaObject>("getSurfaceView");
                 holder = view?.Call<AndroidJavaObject>("getHolder");
                 holder?.Call("addCallback", this);
-                Apply(rate);
+                ApplyVote();
             }
             catch (Exception)
             {
+                Detach();
+            }
+        }
+
+        private void ReleaseOnUiThread()
+        {
+            try
+            {
+                if (!voted || holder == null || Volatile.Read(ref releaseState) != ClearQueued)
+                {
+                    return;
+                }
+                using var surface = holder.Call<AndroidJavaObject>("getSurface");
+                if (surface != null && surface.Call<bool>("isValid") &&
+                    Interlocked.CompareExchange(ref releaseState, Clearing, ClearQueued) == ClearQueued)
+                {
+                    surface.Call("setFrameRate", 0f, DefaultCompatibility, SeamlessOnly);
+                    if (Debug.isDebugBuild)
+                    {
+                        Debug.Log("Baiyuandian intro: Android surface vote cleared.");
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // A destroyed surface no longer contributes a vote.
+            }
+            finally
+            {
+                Volatile.Write(ref releaseState, ClearFinished);
                 Detach();
             }
         }
@@ -106,10 +157,6 @@ namespace Shared.Baiyuandian
             }
             try
             {
-                if (voted)
-                {
-                    Apply(0);
-                }
                 holder.Call("removeCallback", this);
             }
             catch (Exception)
@@ -120,22 +167,23 @@ namespace Shared.Baiyuandian
             {
                 holder.Dispose();
                 holder = null;
+                voted = false;
             }
         }
 
-        private void Apply(int fps)
+        private void ApplyVote()
         {
-            if (holder == null || (disposed && fps != 0))
+            if (holder == null || Volatile.Read(ref releaseState) != Active)
             {
                 return;
             }
             try
             {
                 using var surface = holder.Call<AndroidJavaObject>("getSurface");
-                if (surface != null && surface.Call<bool>("isValid"))
+                if (surface != null && surface.Call<bool>("isValid") && Volatile.Read(ref releaseState) == Active)
                 {
-                    surface.Call("setFrameRate", (float)fps, fps == 0 ? DefaultCompatibility : FixedSource, SeamlessOnly);
-                    voted = fps != 0;
+                    surface.Call("setFrameRate", (float)rate, FixedSource, SeamlessOnly);
+                    voted = true;
                 }
             }
             catch (Exception)

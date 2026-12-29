@@ -11,7 +11,7 @@ Install both Git dependencies in `Packages/manifest.json`:
 2. Subscribe to `StudioOpening.FinishedChanged` and check `StudioOpening.Finished` after subscribing in case it has already finished.
 3. On `Finished`, unsubscribe and launch your own game scene. WebGL and a missing Editor preview finish without playing.
 
-The scene handles its own picture and audio, with no skip input. The picture uses 50% of its fitted width and height in landscape and the full fit in portrait. Existing games embedding the intro can continue to use **Tools → Baiyuandian → Add intro to active scene**.
+The scene handles its own picture and audio, with no skip input. The picture uses 50% of its fitted width and height in landscape and the full fit in portrait. Existing games can temporarily keep the embedded component through **Tools → Baiyuandian → Add intro to active scene** while migrating. Upgrade `baiyuandian` and `introvideo` together. The extra clips add about 3 MB to the build. An embedded component's `Ended` event is silent on disable and teardown; the standalone scene signals `Finished` when disabled during playback or preparation, and stays silent when the app quits.
 
 The first player build renders the original SVG animation with its mixed speech and door sound at 1920 × 1080 in 60, 90 and 120 fps. It needs Node 22+, Chrome and ffmpeg with libx264 and AAC. Set `NODE`, `CHROME` and `FFMPEG` to executable paths if needed. Chrome defaults to its Windows Program Files location.
 
@@ -23,4 +23,4 @@ The player picks the fastest clip at or below the available display rate that th
 
 The cache lives under the user's local application data in `SharedKit/Baiyuandian`. Set `BAIYUANDIAN_CACHE` for a CI cache directory. Builds hash the relative names and contents of `Source~` and the shared `bake.js`, then cache each rate under that fingerprint. A warm cache works without the rendering tools. Builds add the MP4s to StreamingAssets; no generated video belongs in Git.
 
-For Play Mode, use **Tools → Baiyuandian → Bake preview** once or build a player. The Editor uses the 60 fps preview. A missing or outdated preview skips the intro. See [branding terms](LICENSE.md).
+For Play Mode, use **Tools → Baiyuandian → Bake preview** once or build a player. The Editor uses the 60 fps preview. Git packages are read-only: if the Editor refuses to open the package scene, use a writable local checkout of the same package revision for the preview and open `Runtime/Studio.unity` there. Keep the Git pin in the game's normal manifest. A missing or outdated preview finishes without playback. See [branding terms](LICENSE.md).

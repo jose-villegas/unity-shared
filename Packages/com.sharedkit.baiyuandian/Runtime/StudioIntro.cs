@@ -7,6 +7,7 @@ namespace Shared.Baiyuandian
     internal sealed class StudioIntro : BaiyuandianIntro
     {
         protected override bool PrepareEarly => true;
+        protected override bool FinishWhenDisabled => true;
 
         protected override void OnPlaybackEnded()
         {

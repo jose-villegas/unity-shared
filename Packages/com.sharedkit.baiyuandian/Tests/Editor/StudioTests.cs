@@ -171,7 +171,7 @@ namespace Shared.Baiyuandian.Tests
         public IEnumerator StandaloneSceneFinishesAfterDecoderError()
         {
             yield return new EnterPlayMode();
-            AssertTerminalHandoff(timeout: false);
+            AssertTerminalHandoff("OnError");
             yield return new ExitPlayMode();
         }
 
@@ -179,11 +179,60 @@ namespace Shared.Baiyuandian.Tests
         public IEnumerator StandaloneSceneFinishesAfterTimeout()
         {
             yield return new EnterPlayMode();
-            AssertTerminalHandoff(timeout: true);
+            AssertTerminalHandoff("Update");
             yield return new ExitPlayMode();
         }
 
-        private static void AssertTerminalHandoff(bool timeout)
+        [UnityTest]
+        public IEnumerator StandaloneSceneFinishesWhenDisabledDuringPreparation()
+        {
+            yield return new EnterPlayMode();
+            AssertTerminalHandoff("OnDisable");
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator StandaloneSceneFinishesWhenTheSourceThrows()
+        {
+            yield return new EnterPlayMode();
+            AssertUnavailableSource();
+            yield return new ExitPlayMode();
+        }
+
+        private static void AssertUnavailableSource()
+        {
+            var preview = BaiyuandianIntro.EditorPreview;
+            var warn = Shared.IntroVideo.IntroVideoLog.Warn;
+            var root = new GameObject("Studio source test", typeof(RectTransform));
+            root.SetActive(false);
+            try
+            {
+                var screen = new GameObject("Screen", typeof(RawImage));
+                screen.transform.SetParent(root.transform, false);
+                var player = root.AddComponent<VideoPlayer>();
+                var intro = root.AddComponent<StudioIntro>();
+                var settings = new SerializedObject(intro);
+                settings.FindProperty("player").objectReferenceValue = player;
+                settings.ApplyModifiedPropertiesWithoutUndo();
+                string problem = null;
+                Shared.IntroVideo.IntroVideoLog.Warn = message => problem = message;
+                BaiyuandianIntro.EditorPreview = () => throw new System.IO.IOException("test source error");
+
+                root.SetActive(true);
+
+                Assert.IsTrue(StudioOpening.Finished);
+                Assert.IsFalse(root.activeSelf);
+                StringAssert.Contains("test source error", problem);
+            }
+            finally
+            {
+                BaiyuandianIntro.EditorPreview = preview;
+                Shared.IntroVideo.IntroVideoLog.Warn = warn;
+                if (root != null) { Object.DestroyImmediate(root); }
+            }
+        }
+
+        private static void AssertTerminalHandoff(string callback)
         {
             var introType = typeof(Shared.IntroVideo.IntroVideo);
             const BindingFlags callbacks = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -193,6 +242,7 @@ namespace Shared.Baiyuandian.Tests
             var root = new GameObject("Studio failure test");
             root.SetActive(false);
             var notifications = 0;
+            var ended = 0;
             void Finished()
             {
                 notifications++;
@@ -210,22 +260,28 @@ namespace Shared.Baiyuandian.Tests
                 settings.FindProperty("player").objectReferenceValue = player;
                 settings.ApplyModifiedPropertiesWithoutUndo();
                 StudioOpening.FinishedChanged += Finished;
+                intro.Ended += () => ended++;
                 Assert.IsFalse(StudioOpening.Finished);
-                introType.GetMethod("BeginPlayback", callbacks).Invoke(intro, new object[] { 120 });
-                Assert.AreEqual(120, Application.targetFrameRate);
-
-                if (timeout)
+                if (callback == "OnDisable")
                 {
-                    introType.GetField("deadline", callbacks).SetValue(intro, -1f);
-                    introType.GetMethod("Update", callbacks).Invoke(intro, null);
+                    // This is the preparation state in Awake, before Start claims pacing or requests Play.
+                    introType.GetMethod("WatchPlayback", callbacks).Invoke(intro, null);
                 }
                 else
                 {
-                    introType.GetMethod("OnError", callbacks).Invoke(intro, new object[] { player, "test decoder error" });
+                    introType.GetMethod("BeginPlayback", callbacks).Invoke(intro, new object[] { 120 });
+                    Assert.AreEqual(120, Application.targetFrameRate);
                 }
+                if (callback == "Update")
+                {
+                    introType.GetField("deadline", callbacks).SetValue(intro, -1f);
+                }
+                var arguments = callback == "OnError" ? new object[] { player, "test decoder error" } : null;
+                introType.GetMethod(callback, callbacks).Invoke(intro, arguments);
 
                 Assert.IsTrue(StudioOpening.Finished);
                 Assert.AreEqual(1, notifications);
+                Assert.AreEqual(callback == "OnDisable" ? 0 : 1, ended);
                 introType.GetMethod("OnFinished", callbacks).Invoke(intro, new object[] { player });
                 Assert.AreEqual(1, notifications, "A later native callback must not signal another handoff.");
             }

@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.Video;
@@ -22,6 +23,7 @@ namespace Shared.IntroVideo
 
         // Past the clip's end, for a frame or two dropped on the way.
         private const float EndGrace = 1f;
+        private const int ReleaseGraceFrames = 3;
 
         [SerializeField] private VideoPlayer player;
         [SerializeField] private AudioSource sound;
@@ -52,7 +54,7 @@ namespace Shared.IntroVideo
 
         protected virtual void Awake()
         {
-            if (!Plays(played, player != null, Application.platform) || !ShouldPlay() || !SetSource(player))
+            if (!TryOpen())
             {
                 // Inactive first, so its Start never runs.
                 gameObject.SetActive(false);
@@ -66,6 +68,19 @@ namespace Shared.IntroVideo
             {
                 WatchPlayback();
                 Prepare();
+            }
+        }
+
+        private bool TryOpen()
+        {
+            try
+            {
+                return Plays(played, player != null, Application.platform) && ShouldPlay() && SetSource(player);
+            }
+            catch (Exception exception)
+            {
+                IntroVideoLog.LogWarn("The intro source is unavailable: " + exception.Message);
+                return false;
             }
         }
 
@@ -108,7 +123,7 @@ namespace Shared.IntroVideo
         {
             if (playing)
             {
-                End(notify: false);
+                End(notify: FinishWhenDisabled && !Application.exitCancellationToken.IsCancellationRequested, raiseEnded: false);
             }
         }
 
@@ -126,6 +141,9 @@ namespace Shared.IntroVideo
         /// <summary>Start decoder preparation during Awake, before the first scene frame.</summary>
         protected virtual bool PrepareEarly => false;
 
+        /// <summary>A standalone presentation must hand off when disabled instead of leaving its host waiting.</summary>
+        protected virtual bool FinishWhenDisabled => false;
+
         /// <summary>The opening has no playable source on this platform or in this session.</summary>
         protected virtual void OnUnavailable() { }
 
@@ -134,6 +152,10 @@ namespace Shared.IntroVideo
 
         /// <summary>Playback reached a terminal state and its resources and pacing have been restored.</summary>
         protected virtual void OnPlaybackEnded() { }
+
+        protected virtual bool PlaybackReleased => true;
+
+        protected virtual void CancelPendingRelease() { }
 
         /// <summary>Whether the video plays at this opening, beyond the package's own conditions. Read in Awake.</summary>
         protected virtual bool ShouldPlay()
@@ -304,7 +326,7 @@ namespace Shared.IntroVideo
             player.sendFrameReadyEvents = sentFrameEvents;
         }
 
-        private void End(bool notify = true)
+        private void End(bool notify = true, bool raiseEnded = true)
         {
             if (ended)
             {
@@ -314,7 +336,6 @@ namespace Shared.IntroVideo
             ended = true;
             playing = false;
             ReleasePlayback();
-            RestorePacing();
             if (player != null)
             {
                 if (!firstFrame)
@@ -330,9 +351,51 @@ namespace Shared.IntroVideo
             }
             // Destroy the view and player together so the last shown texture stays intact until they leave.
             Destroy(gameObject);
-            if (notify)
+            if (!notify || PlaybackReleased)
             {
-                OnPlaybackEnded();
+                RestorePacing();
+                if (notify)
+                {
+                    NotifyEnded(raiseEnded);
+                }
+                return;
+            }
+            FinishAfterRelease(Application.exitCancellationToken, raiseEnded);
+        }
+
+        // The player can be disabled or destroyed while Android's UI thread owns the pending clear.
+        private async void FinishAfterRelease(CancellationToken quit, bool raiseEnded)
+        {
+            try
+            {
+                for (var frame = 0; frame < ReleaseGraceFrames && !PlaybackReleased; frame++)
+                {
+                    await Awaitable.NextFrameAsync(quit);
+                }
+            }
+            catch (OperationCanceledException) when (quit.IsCancellationRequested)
+            {
+                return;
+            }
+            finally
+            {
+                if (!PlaybackReleased)
+                {
+                    CancelPendingRelease();
+                }
+                RestorePacing();
+            }
+            if (!quit.IsCancellationRequested)
+            {
+                NotifyEnded(raiseEnded);
+            }
+        }
+
+        private void NotifyEnded(bool raiseEnded)
+        {
+            OnPlaybackEnded();
+            if (raiseEnded)
+            {
                 Ended?.Invoke();
             }
         }

@@ -38,7 +38,13 @@ namespace Shared.Baiyuandian
         protected override void ReleasePlayback()
         {
             surfaceRate?.Dispose();
-            surfaceRate = null;
+        }
+
+        protected override bool PlaybackReleased => surfaceRate == null || surfaceRate.Released;
+
+        protected override void CancelPendingRelease()
+        {
+            surfaceRate?.CancelPendingClear();
         }
 #endif
 
