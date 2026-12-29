@@ -16,12 +16,32 @@ namespace Shared.Baiyuandian
         private RectTransform picture;
         private int refreshRate;
         private int videoRate = BaseRate;
+#if UNITY_ANDROID && !UNITY_EDITOR
+        private AndroidIntroSurfaceRate surfaceRate;
+#endif
 
 #if UNITY_EDITOR
         public static Func<string> EditorPreview { get; set; }
 #endif
 
         protected override int PlaybackRefreshRate => refreshRate;
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+        protected override void Start()
+        {
+            if (videoRate > BaseRate)
+            {
+                surfaceRate = AndroidIntroSurfaceRate.Request(videoRate);
+            }
+            base.Start();
+        }
+
+        protected override void ReleasePlayback()
+        {
+            surfaceRate?.Dispose();
+            surfaceRate = null;
+        }
+#endif
 
         private void OnEnable()
         {
@@ -71,6 +91,9 @@ namespace Shared.Baiyuandian
                 return false;
             }
 
+#if UNITY_ANDROID && !UNITY_EDITOR
+            ReleasePlayback();
+#endif
             videoRate = BaseRate;
             SetUrl(source, Application.streamingAssetsPath + "/" + FileName);
             return true;

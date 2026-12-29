@@ -21,13 +21,19 @@ namespace Shared.IntroVideo.Tests
             public bool CannotAssignFallback { get; set; }
             public int Fallbacks { get; private set; }
             public string PlayedUrl { get; private set; }
+            public int Releases { get; private set; }
 
             protected override void Awake() { }
             protected override void Start() { }
 
-            protected override void PlayVideo(VideoPlayer source)
+            internal override void PlayVideo(VideoPlayer source)
             {
                 PlayedUrl = source.url;
+            }
+
+            protected override void ReleasePlayback()
+            {
+                Releases++;
             }
 
             protected override bool TrySetFallbackSource(VideoPlayer source)
@@ -104,6 +110,7 @@ namespace Shared.IntroVideo.Tests
                     intro.Ended += () =>
                     {
                         ended++;
+                        Assert.AreEqual(1, intro.Releases, exit);
                         Assert.AreEqual(gameRate == 0 ? 47 : gameRate, Application.targetFrameRate, exit);
                         Assert.AreEqual(gameSync == 0 ? 2 : gameSync, QualitySettings.vSyncCount, exit);
                     };
@@ -145,6 +152,10 @@ namespace Shared.IntroVideo.Tests
                     Assert.AreEqual(gameRate == 0 ? 47 : gameRate, Application.targetFrameRate, exit);
                     Assert.AreEqual(gameSync == 0 ? 2 : gameSync, QualitySettings.vSyncCount, exit);
                     Assert.AreEqual(exit is "disabled" or "unloaded" or "OnApplicationQuit" ? 0 : 1, ended, exit);
+                    if (exit != "unloaded")
+                    {
+                        Assert.AreEqual(1, intro.Releases, exit);
+                    }
                 }
             }
             finally

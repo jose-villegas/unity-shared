@@ -14,38 +14,50 @@ namespace Shared.Baiyuandian
 
         internal static (int Video, int Display) Choose(int current)
         {
+            var modes = new List<int>();
+            var active = current;
+            var selected = (Video: BaiyuandianIntro.BaseRate, Display: current);
             try
             {
-                var activity = AndroidApplication.currentActivity;
-                if (activity == null)
-                {
-                    return (BaiyuandianIntro.BaseRate, current);
-                }
-
-                var modes = new List<int>();
-                ReadModes(activity, modes, out var active);
-                var preferred = BaiyuandianIntro.ChooseRates(active, modes, _ => true);
-                if (preferred.Video == BaiyuandianIntro.BaseRate)
-                {
-                    return preferred;
-                }
-
-                using var version = new AndroidJavaClass("android.os.Build$VERSION");
-                if (version.GetStatic<int>("SDK_INT") >= 29)
-                {
-                    using var capabilities = PreferredAvcCapabilities();
-                    if (capabilities != null)
-                    {
-                        return BaiyuandianIntro.ChooseRates(active, modes, rate => Supports(capabilities, rate));
-                    }
-                }
-                return BaiyuandianIntro.ChooseRates(active, modes, _ => false);
+                selected = Probe(modes, ref active);
             }
             catch (Exception)
             {
                 // A failed platform probe must never prevent the baseline video from opening.
-                return (BaiyuandianIntro.BaseRate, current);
             }
+            if (Debug.isDebugBuild)
+            {
+                Debug.Log($"Baiyuandian intro: display [{string.Join(", ", modes)}] Hz (active {active}), "
+                    + $"clip {selected.Video} fps, Unity target {selected.Display} fps (was {Application.targetFrameRate}).");
+            }
+            return selected;
+        }
+
+        private static (int Video, int Display) Probe(List<int> modes, ref int active)
+        {
+            var activity = AndroidApplication.currentActivity;
+            if (activity == null)
+            {
+                return (BaiyuandianIntro.BaseRate, active);
+            }
+
+            ReadModes(activity, modes, out active);
+            var preferred = BaiyuandianIntro.ChooseRates(active, modes, _ => true);
+            if (preferred.Video == BaiyuandianIntro.BaseRate)
+            {
+                return preferred;
+            }
+
+            using var version = new AndroidJavaClass("android.os.Build$VERSION");
+            if (version.GetStatic<int>("SDK_INT") >= 29)
+            {
+                using var capabilities = PreferredAvcCapabilities();
+                if (capabilities != null)
+                {
+                    return BaiyuandianIntro.ChooseRates(active, modes, rate => Supports(capabilities, rate));
+                }
+            }
+            return BaiyuandianIntro.ChooseRates(active, modes, _ => false);
         }
 
         private static void ReadModes(AndroidJavaObject activity, List<int> rates, out int current)

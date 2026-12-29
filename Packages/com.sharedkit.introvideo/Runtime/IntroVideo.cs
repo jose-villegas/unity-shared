@@ -118,7 +118,12 @@ namespace Shared.IntroVideo
             return false;
         }
 
-        protected virtual void PlayVideo(VideoPlayer source)
+        /// <summary>Release playback-scoped resources before pacing is restored and any Ended listener runs.</summary>
+        protected virtual void ReleasePlayback()
+        {
+        }
+
+        internal virtual void PlayVideo(VideoPlayer source)
         {
             source.Play();
         }
@@ -234,6 +239,7 @@ namespace Shared.IntroVideo
 
             ended = true;
             playing = false;
+            ReleasePlayback();
             RestorePacing();
             if (player != null)
             {
