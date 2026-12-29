@@ -16,6 +16,25 @@ namespace Shared.Baiyuandian.Tests
 {
     public class StudioTests
     {
+        [Test]
+        public void QueuedSurfaceClearCanBeAbandonedButAClaimedClearMustFinish()
+        {
+            var queued = new SurfaceVoteRelease();
+            Assert.IsTrue(queued.Queue());
+            Assert.IsFalse(queued.CanVote);
+            Assert.IsTrue(queued.TryAbandon());
+            Assert.IsTrue(queued.IsReleased);
+            Assert.IsFalse(queued.TryClaim(), "The queued UI callback must no longer write zero.");
+
+            var claimed = new SurfaceVoteRelease();
+            Assert.IsTrue(claimed.Queue());
+            Assert.IsTrue(claimed.TryClaim());
+            Assert.IsFalse(claimed.TryAbandon());
+            Assert.IsFalse(claimed.IsReleased, "The native call still owns the handoff.");
+            claimed.Complete();
+            Assert.IsTrue(claimed.IsReleased);
+        }
+
         [TestCase(60, 0, 120, 60, 60)]
         [TestCase(90, 0, 120, 90, 90)]
         [TestCase(120, 0, 120, 120, 120)]

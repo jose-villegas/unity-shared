@@ -1,6 +1,5 @@
 #if UNITY_ANDROID && !UNITY_EDITOR
 using System;
-using System.Threading;
 using UnityEngine;
 using UnityEngine.Android;
 using UnityEngine.Scripting;
@@ -13,20 +12,15 @@ namespace Shared.Baiyuandian
         private const int DefaultCompatibility = 0;
         private const int FixedSource = 1;
         private const int SeamlessOnly = 0;
-        private const int Active = 0;
-        private const int ClearQueued = 1;
-        private const int Clearing = 2;
-        private const int ClearAbandoned = 3;
-        private const int ClearFinished = 4;
 
         private readonly AndroidJavaObject activity;
         private readonly AndroidJavaObject unityPlayer;
         private readonly int rate;
         private AndroidJavaObject holder;
         private bool voted;
-        private int releaseState;
+        private readonly SurfaceVoteRelease release = new();
 
-        internal bool Released => Volatile.Read(ref releaseState) == ClearFinished;
+        internal bool Released => release.IsReleased;
 
         private AndroidIntroSurfaceRate(AndroidJavaObject activity, AndroidJavaObject unityPlayer, int rate)
             : base("android.view.SurfaceHolder$Callback")
@@ -60,7 +54,7 @@ namespace Shared.Baiyuandian
 
         public void Dispose()
         {
-            if (Interlocked.CompareExchange(ref releaseState, ClearQueued, Active) != Active)
+            if (!release.Queue())
             {
                 return;
             }
@@ -71,16 +65,15 @@ namespace Shared.Baiyuandian
             catch (Exception)
             {
                 // The window can already be gone when Unity shuts down.
-                Volatile.Write(ref releaseState, ClearFinished);
+                release.Complete();
             }
         }
 
         internal void CancelPendingClear()
         {
-            if (Interlocked.CompareExchange(ref releaseState, ClearAbandoned, ClearQueued) == ClearQueued &&
-                Debug.isDebugBuild)
+            if (release.TryAbandon())
             {
-                Debug.Log("Baiyuandian intro: Android surface clear did not reach the UI thread before handoff.");
+                Debug.LogWarning("Baiyuandian intro: abandoned a queued Android surface clear; the next owner must vote on this surface.");
             }
         }
 
@@ -102,7 +95,7 @@ namespace Shared.Baiyuandian
 
         private void Attach()
         {
-            if (Volatile.Read(ref releaseState) != Active)
+            if (!release.CanVote)
             {
                 return;
             }
@@ -123,13 +116,13 @@ namespace Shared.Baiyuandian
         {
             try
             {
-                if (!voted || holder == null || Volatile.Read(ref releaseState) != ClearQueued)
+                if (!voted || holder == null || release.IsReleased)
                 {
                     return;
                 }
                 using var surface = holder.Call<AndroidJavaObject>("getSurface");
                 if (surface != null && surface.Call<bool>("isValid") &&
-                    Interlocked.CompareExchange(ref releaseState, Clearing, ClearQueued) == ClearQueued)
+                    release.TryClaim())
                 {
                     surface.Call("setFrameRate", 0f, DefaultCompatibility, SeamlessOnly);
                     if (Debug.isDebugBuild)
@@ -144,7 +137,7 @@ namespace Shared.Baiyuandian
             }
             finally
             {
-                Volatile.Write(ref releaseState, ClearFinished);
+                release.Complete();
                 Detach();
             }
         }
@@ -173,14 +166,14 @@ namespace Shared.Baiyuandian
 
         private void ApplyVote()
         {
-            if (holder == null || Volatile.Read(ref releaseState) != Active)
+            if (holder == null || !release.CanVote)
             {
                 return;
             }
             try
             {
                 using var surface = holder.Call<AndroidJavaObject>("getSurface");
-                if (surface != null && surface.Call<bool>("isValid") && Volatile.Read(ref releaseState) == Active)
+                if (surface != null && surface.Call<bool>("isValid") && release.CanVote)
                 {
                     surface.Call("setFrameRate", (float)rate, FixedSource, SeamlessOnly);
                     voted = true;

@@ -23,6 +23,7 @@ namespace Shared.IntroVideo.Tests
             public string PlayedUrl { get; private set; }
             public int Releases { get; private set; }
             public bool ReleasePending { get; set; }
+            public bool ReleaseClaimed { get; set; }
             public int CancelledReleases { get; private set; }
             public int? RateAtEnd { get; private set; }
 
@@ -44,7 +45,10 @@ namespace Shared.IntroVideo.Tests
             protected override void CancelPendingRelease()
             {
                 CancelledReleases++;
-                ReleasePending = false;
+                if (!ReleaseClaimed)
+                {
+                    ReleasePending = false;
+                }
             }
 
             public void RecordEnd()
@@ -191,26 +195,39 @@ namespace Shared.IntroVideo.Tests
             var originalSync = QualitySettings.vSyncCount;
             try
             {
-                foreach (var acknowledge in new[] { true, false })
+                foreach (var mode in new[] { "acknowledged", "queued", "claimed" })
                 {
                     Application.targetFrameRate = 47;
                     var (intro, player) = CreateIntro(SceneManager.GetActiveScene());
                     intro.ReleasePending = true;
+                    intro.ReleaseClaimed = mode == "claimed";
                     intro.Ended += intro.RecordEnd;
                     intro.BeginPlayback(120);
+                    var began = Time.realtimeSinceStartupAsDouble;
                     Send(intro, "OnFinished", player);
                     Assert.IsNull(intro.RateAtEnd);
                     Assert.AreEqual(120, Application.targetFrameRate);
-                    if (acknowledge)
+                    if (mode == "acknowledged")
                     {
                         intro.ReleasePending = false;
                     }
-                    for (var frame = 0; frame < 5 && intro.RateAtEnd == null; frame++)
+                    if (intro.ReleaseClaimed)
                     {
-                        yield return null;
+                        yield return new WaitUntil(() => intro.CancelledReleases == 1, TimeSpan.FromSeconds(3),
+                            () => Assert.Fail("Release did not reach the real-time deadline."));
+                        Assert.GreaterOrEqual(Time.realtimeSinceStartupAsDouble - began, 0.25);
+                        Assert.IsNull(intro.RateAtEnd);
+                        Assert.AreEqual(120, Application.targetFrameRate);
+                        intro.ReleasePending = false;
                     }
+                    yield return new WaitUntil(() => intro.RateAtEnd != null, TimeSpan.FromSeconds(3),
+                        () => Assert.Fail("Playback did not hand off."));
                     Assert.AreEqual(47, intro.RateAtEnd);
-                    Assert.AreEqual(acknowledge ? 0 : 1, intro.CancelledReleases);
+                    Assert.AreEqual(mode == "acknowledged" ? 0 : 1, intro.CancelledReleases);
+                    if (mode == "queued")
+                    {
+                        Assert.GreaterOrEqual(Time.realtimeSinceStartupAsDouble - began, 0.25);
+                    }
                 }
             }
             finally

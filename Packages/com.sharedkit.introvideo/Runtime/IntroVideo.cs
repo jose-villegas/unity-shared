@@ -23,7 +23,7 @@ namespace Shared.IntroVideo
 
         // Past the clip's end, for a frame or two dropped on the way.
         private const float EndGrace = 1f;
-        private const int ReleaseGraceFrames = 3;
+        private const double ReleaseGraceSeconds = 0.25;
 
         [SerializeField] private VideoPlayer player;
         [SerializeField] private AudioSource sound;
@@ -153,8 +153,10 @@ namespace Shared.IntroVideo
         /// <summary>Playback reached a terminal state and its resources and pacing have been restored.</summary>
         protected virtual void OnPlaybackEnded() { }
 
+        /// <summary>No playback release can still modify pacing after handoff.</summary>
         protected virtual bool PlaybackReleased => true;
 
+        /// <summary>Abandon a queued release; an already claimed release must complete.</summary>
         protected virtual void CancelPendingRelease() { }
 
         /// <summary>Whether the video plays at this opening, beyond the package's own conditions. Read in Awake.</summary>
@@ -372,21 +374,28 @@ namespace Shared.IntroVideo
         {
             try
             {
-                for (var frame = 0; frame < ReleaseGraceFrames && !PlaybackReleased; frame++)
+                var until = Time.realtimeSinceStartupAsDouble + ReleaseGraceSeconds;
+                while (!PlaybackReleased && Time.realtimeSinceStartupAsDouble < until)
                 {
+                    await Awaitable.NextFrameAsync(quit);
+                }
+                if (!PlaybackReleased)
+                {
+                    CancelPendingRelease();
+                }
+                while (!PlaybackReleased)
+                {
+                    // A claimed native clear must finish before the game can vote.
                     await Awaitable.NextFrameAsync(quit);
                 }
             }
             catch (OperationCanceledException) when (quit.IsCancellationRequested)
             {
+                CancelPendingRelease();
                 return;
             }
             finally
             {
-                if (!PlaybackReleased)
-                {
-                    CancelPendingRelease();
-                }
                 RestorePacing();
             }
             if (!quit.IsCancellationRequested)
