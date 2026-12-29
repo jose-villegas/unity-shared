@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Reflection;
 using NUnit.Framework;
@@ -8,6 +9,7 @@ using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 using UnityEngine.Video;
+using Object = UnityEngine.Object;
 
 namespace Shared.IntroVideo.Tests
 {
@@ -16,10 +18,17 @@ namespace Shared.IntroVideo.Tests
         private sealed class PacingIntro : IntroVideo
         {
             public bool HasFallback { get; set; }
+            public bool CannotAssignFallback { get; set; }
             public int Fallbacks { get; private set; }
+            public string PlayedUrl { get; private set; }
 
             protected override void Awake() { }
             protected override void Start() { }
+
+            protected override void PlayVideo(VideoPlayer source)
+            {
+                PlayedUrl = source.url;
+            }
 
             protected override bool TrySetFallbackSource(VideoPlayer source)
             {
@@ -28,6 +37,10 @@ namespace Shared.IntroVideo.Tests
                     return false;
                 }
                 Fallbacks++;
+                if (CannotAssignFallback)
+                {
+                    throw new InvalidOperationException("Fallback URL could not be assigned.");
+                }
                 source.url = "baseline.mp4";
                 return true;
             }
@@ -148,38 +161,49 @@ namespace Shared.IntroVideo.Tests
         {
             yield return new EnterPlayMode();
             var warn = IntroVideoLog.Warn;
+            var originalRate = Application.targetFrameRate;
+            var originalSync = QualitySettings.vSyncCount;
             try
             {
                 IntroVideoLog.Warn = _ => { };
                 var deadline = typeof(IntroVideo).GetField("deadline", CallbackFlags);
-                foreach (var beforePicture in new[] { true, false })
+                foreach (var failure in new[] { "startup", "after picture", "assigning fallback" })
                 {
                     var (intro, player) = CreateIntro(SceneManager.GetActiveScene());
                     intro.HasFallback = true;
+                    intro.CannotAssignFallback = failure == "assigning fallback";
                     var ended = 0;
                     intro.Ended += () => ended++;
-                    intro.BeginPlayback(0);
+                    intro.BeginPlayback(120);
                     var originalDeadline = deadline.GetValue(intro);
-                    if (!beforePicture)
+                    if (failure == "after picture")
                     {
                         Send(intro, "OnFirstFrame", player, 0L);
                     }
                     Send(intro, "OnError", player, "first failure");
-                    if (beforePicture)
+                    if (failure == "startup")
                     {
                         Assert.AreEqual(0, ended);
                         Assert.AreEqual(1, intro.Fallbacks);
-                        StringAssert.EndsWith("baseline.mp4", player.url);
                         Assert.AreEqual(originalDeadline, deadline.GetValue(intro));
+                        Send(intro, "OnError", player, "another error from the old attempt");
+                        Assert.AreEqual(0, ended);
+                        Assert.IsNull(intro.PlayedUrl);
+                        Send(intro, "Update");
+                        StringAssert.EndsWith("baseline.mp4", intro.PlayedUrl);
                         Send(intro, "OnError", player, "fallback failure");
                     }
-                    Assert.AreEqual(beforePicture ? 1 : 0, intro.Fallbacks);
+                    Assert.AreEqual(failure == "after picture" ? 0 : 1, intro.Fallbacks);
                     Assert.AreEqual(1, ended);
+                    Assert.AreEqual(originalRate, Application.targetFrameRate);
+                    Assert.AreEqual(originalSync, QualitySettings.vSyncCount);
                 }
             }
             finally
             {
                 IntroVideoLog.Warn = warn;
+                Application.targetFrameRate = originalRate;
+                QualitySettings.vSyncCount = originalSync;
             }
             yield return new ExitPlayMode();
         }

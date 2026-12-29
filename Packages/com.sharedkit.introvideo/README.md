@@ -16,6 +16,8 @@ baker that renders an HTML animation to that video.
   It restores each prior setting on completion, timeout, error, disable, scene unload or quit, unless the
   game has changed that setting during the intro. Disable, unload and quit restore silently. A subclass that
   overrides `OnDisable` or `OnApplicationQuit` must call the base method. The default leaves frame pacing to the game.
+  Set the game's own rate before the intro or in `Ended`, since a value equal to the intro's request is treated as the intro's.
+  Disabling the intro ends it permanently without raising `Ended`.
 - **Building it.** `IntroVideoBuilder.BuildInto<T>(scenePath, clip, layout, wire)` (editor only) builds the intro into
   a scene, replacing one built before, lets `wire` hook it to the game's objects, and saves the scene.
   `IntroVideoLayout` holds the root's name, the canvas's sorting order (over every other canvas of the first

@@ -118,6 +118,11 @@ namespace Shared.IntroVideo
             return false;
         }
 
+        protected virtual void PlayVideo(VideoPlayer source)
+        {
+            source.Play();
+        }
+
         /// <summary>Whether a video plays: once an app opening, with a clip, and not on the web.</summary>
         internal static bool Plays(bool playedAlready, bool hasClip, RuntimePlatform platform)
         {
@@ -150,7 +155,7 @@ namespace Shared.IntroVideo
         {
             try
             {
-                player.Play();
+                PlayVideo(player);
             }
             catch (Exception exception)
             {
@@ -188,19 +193,27 @@ namespace Shared.IntroVideo
 
         private void OnError(VideoPlayer source, string message)
         {
-            if (ended)
+            if (ended || retryPending)
             {
                 return;
             }
             if (!firstFrame && !retried && Time.unscaledTime < deadline)
             {
                 retried = true;
-                if (TrySetFallbackSource(source))
+                retryPending = true;
+                try
                 {
-                    // Changing the URL resets preparation. Restart outside the native error callback.
-                    retryPending = true;
-                    return;
+                    if (TrySetFallbackSource(source))
+                    {
+                        // Restart outside the native callback; any intervening errors belong to the old attempt.
+                        return;
+                    }
                 }
+                catch (Exception exception)
+                {
+                    message = exception.Message;
+                }
+                retryPending = false;
             }
             IntroVideoLog.LogWarn("The intro video can't play: " + message);
             End();
