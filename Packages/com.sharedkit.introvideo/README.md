@@ -13,8 +13,9 @@ baker that renders an HTML animation to that video.
   and to route `Sound`, the AudioSource the video's sound plays through: its mixer group, or its volume.
 - **Refresh rate.** A subclass can override `PlaybackRefreshRate` to request a refresh rate for the intro.
   The player sets `Application.targetFrameRate` at playback start, and uses one VBlank per frame on desktop.
-  It restores the prior settings on completion, timeout, error, disable or scene unload. A subclass that
-  overrides `OnDisable` must call `base.OnDisable()`. The default leaves frame pacing to the game.
+  It restores each prior setting on completion, timeout, error, disable, scene unload or quit, unless the
+  game has changed that setting during the intro. Disable, unload and quit restore silently. A subclass that
+  overrides `OnDisable` or `OnApplicationQuit` must call the base method. The default leaves frame pacing to the game.
 - **Building it.** `IntroVideoBuilder.BuildInto<T>(scenePath, clip, layout, wire)` (editor only) builds the intro into
   a scene, replacing one built before, lets `wire` hook it to the game's objects, and saves the scene.
   `IntroVideoLayout` holds the root's name, the canvas's sorting order (over every other canvas of the first
@@ -32,7 +33,7 @@ baker that renders an HTML animation to that video.
 
 ## Wiring it in a game
 
-For a video generated at build time, override `SetSource(VideoPlayer)` to assign a URL and return whether playback can proceed. If several rates are available, choose the source before playback and request a display rate that is a multiple of the clip's rate. The [Baiyuandian package](../com.sharedkit.baiyuandian/README.md) supplies the studio animation and build integration.
+For a video generated at build time, override `SetSource(VideoPlayer)` to assign a URL and return whether playback can proceed. `TrySetFallbackSource` can assign a second URL after an error before the first picture, within the original startup deadline. If several rates are available, choose the source before playback and prefer a display rate that is a multiple of the clip's rate. The [Baiyuandian package](../com.sharedkit.baiyuandian/README.md) supplies the studio animation and build integration.
 
 ```csharp
 // The game's own intro: when not to play, and where its sound goes.

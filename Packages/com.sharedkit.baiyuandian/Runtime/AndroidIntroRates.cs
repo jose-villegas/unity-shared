@@ -14,17 +14,17 @@ namespace Shared.Baiyuandian
 
         internal static (int Video, int Display) Choose(int current)
         {
-            var activity = AndroidApplication.currentActivity;
-            if (activity == null)
-            {
-                return (BaiyuandianIntro.BaseRate, current);
-            }
-
-            var modes = new List<int>();
             try
             {
-                ReadModes(activity, modes, out current);
-                var preferred = BaiyuandianIntro.ChooseRates(current, modes, _ => true);
+                var activity = AndroidApplication.currentActivity;
+                if (activity == null)
+                {
+                    return (BaiyuandianIntro.BaseRate, current);
+                }
+
+                var modes = new List<int>();
+                ReadModes(activity, modes, out var active);
+                var preferred = BaiyuandianIntro.ChooseRates(active, modes, _ => true);
                 if (preferred.Video == BaiyuandianIntro.BaseRate)
                 {
                     return preferred;
@@ -36,16 +36,16 @@ namespace Shared.Baiyuandian
                     using var capabilities = PreferredAvcCapabilities();
                     if (capabilities != null)
                     {
-                        return BaiyuandianIntro.ChooseRates(current, modes, rate => Supports(capabilities, rate));
+                        return BaiyuandianIntro.ChooseRates(active, modes, rate => Supports(capabilities, rate));
                     }
                 }
+                return BaiyuandianIntro.ChooseRates(active, modes, _ => false);
             }
-            catch (AndroidJavaException)
+            catch (Exception)
             {
-                // Incomplete vendor capabilities shouldn't stop the baseline video.
+                // A failed platform probe must never prevent the baseline video from opening.
+                return (BaiyuandianIntro.BaseRate, current);
             }
-
-            return BaiyuandianIntro.ChooseRates(current, modes, _ => false);
         }
 
         private static void ReadModes(AndroidJavaObject activity, List<int> rates, out int current)
@@ -56,9 +56,10 @@ namespace Shared.Baiyuandian
             var width = active.Call<int>("getPhysicalWidth");
             var height = active.Call<int>("getPhysicalHeight");
             current = (int)Math.Round(active.Call<float>("getRefreshRate"));
-            foreach (var mode in display.Call<AndroidJavaObject[]>("getSupportedModes"))
+            var modes = display.Call<AndroidJavaObject[]>("getSupportedModes");
+            try
             {
-                using (mode)
+                foreach (var mode in modes)
                 {
                     // A short intro shouldn't change the screen resolution.
                     if (mode.Call<int>("getPhysicalWidth") == width && mode.Call<int>("getPhysicalHeight") == height)
@@ -67,26 +68,46 @@ namespace Shared.Baiyuandian
                     }
                 }
             }
+            finally
+            {
+                DisposeEntries(modes);
+            }
         }
 
         private static AndroidJavaObject PreferredAvcCapabilities()
         {
             using var list = new AndroidJavaObject("android.media.MediaCodecList", 0); // REGULAR_CODECS
-            AndroidJavaObject capabilities = null;
-            foreach (var codec in list.Call<AndroidJavaObject[]>("getCodecInfos"))
+            var codecs = list.Call<AndroidJavaObject[]>("getCodecInfos");
+            try
             {
-                using (codec)
+                foreach (var codec in codecs)
                 {
                     // Unity owns codec selection; check the first hardware AVC decoder in platform preference order.
-                    if (capabilities == null && !codec.Call<bool>("isEncoder") && codec.Call<bool>("isHardwareAccelerated")
+                    if (!codec.Call<bool>("isEncoder") && codec.Call<bool>("isHardwareAccelerated")
                         && Array.Exists(codec.Call<string[]>("getSupportedTypes"), type => type == Avc))
                     {
                         using var avc = codec.Call<AndroidJavaObject>("getCapabilitiesForType", Avc);
-                        capabilities = avc.Call<AndroidJavaObject>("getVideoCapabilities");
+                        return avc.Call<AndroidJavaObject>("getVideoCapabilities");
                     }
                 }
+                return null;
             }
-            return capabilities;
+            finally
+            {
+                DisposeEntries(codecs);
+            }
+        }
+
+        private static void DisposeEntries(AndroidJavaObject[] entries)
+        {
+            if (entries == null)
+            {
+                return;
+            }
+            foreach (var entry in entries)
+            {
+                entry?.Dispose();
+            }
         }
 
         private static bool Supports(AndroidJavaObject capabilities, int rate)

@@ -15,6 +15,7 @@ namespace Shared.Baiyuandian
         private const float LandscapeScale = 0.5f;
         private RectTransform picture;
         private int refreshRate;
+        private int videoRate = BaseRate;
 
 #if UNITY_EDITOR
         public static Func<string> EditorPreview { get; set; }
@@ -56,11 +57,29 @@ namespace Shared.Baiyuandian
             var rates = ChooseRates(display, Array.Empty<int>(), _ => true);
 #endif
             refreshRate = rates.Display;
-            var path = Application.streamingAssetsPath + "/" + VideoFileName(rates.Video);
+            videoRate = rates.Video;
+            var path = Application.streamingAssetsPath + "/" + VideoFileName(videoRate);
 #endif
+            SetUrl(source, path);
+            return true;
+        }
+
+        protected override bool TrySetFallbackSource(VideoPlayer source)
+        {
+            if (videoRate == BaseRate)
+            {
+                return false;
+            }
+
+            videoRate = BaseRate;
+            SetUrl(source, Application.streamingAssetsPath + "/" + FileName);
+            return true;
+        }
+
+        private static void SetUrl(VideoPlayer source, string path)
+        {
             source.source = VideoSource.Url;
             source.url = Path.IsPathRooted(path) ? new Uri(path).AbsoluteUri : path;
-            return true;
         }
 
         internal static string VideoFileName(int rate)

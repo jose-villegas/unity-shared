@@ -30,10 +30,16 @@ namespace Shared.IntroVideo
         private static bool played;
 
         private float deadline;
-        private (int FrameRate, int VSync)? previousPacing;
+        private (int Previous, int Requested)? frameRateOverride;
+        private int? previousVSync;
+        private bool sentFrameEvents;
+        private bool playing;
+        private bool firstFrame;
+        private bool retried;
+        private bool retryPending;
         private bool ended;
 
-        /// <summary>Raised once when playback ends, including when a refresh-rate override is interrupted.</summary>
+        /// <summary>Raised once on completion, timeout or playback error. Never raised during teardown.</summary>
         public event Action Ended;
 
         /// <summary>Where the video's sound plays, for the game to route.</summary>
@@ -58,15 +64,7 @@ namespace Shared.IntroVideo
         protected virtual void Start()
         {
             BeginPlayback(PlaybackRefreshRate);
-            try
-            {
-                player.Play();
-            }
-            catch
-            {
-                End();
-                throw;
-            }
+            Play();
         }
 
         protected virtual void Update()
@@ -76,13 +74,26 @@ namespace Shared.IntroVideo
                 IntroVideoLog.LogWarn("The intro video didn't finish in time; going on without it.");
                 End();
             }
+            else if (retryPending)
+            {
+                retryPending = false;
+                Play();
+            }
         }
 
         protected virtual void OnDisable()
         {
-            if (previousPacing.HasValue)
+            if (playing)
             {
-                End();
+                End(notify: false);
+            }
+        }
+
+        protected virtual void OnApplicationQuit()
+        {
+            if (playing)
+            {
+                End(notify: false);
             }
         }
 
@@ -101,6 +112,12 @@ namespace Shared.IntroVideo
             return source.clip != null;
         }
 
+        /// <summary>Assign a fallback source after a startup error. The original startup deadline still applies.</summary>
+        protected virtual bool TrySetFallbackSource(VideoPlayer source)
+        {
+            return false;
+        }
+
         /// <summary>Whether a video plays: once an app opening, with a clip, and not on the web.</summary>
         internal static bool Plays(bool playedAlready, bool hasClip, RuntimePlatform platform)
         {
@@ -109,19 +126,35 @@ namespace Shared.IntroVideo
 
         internal void BeginPlayback(int refreshRate)
         {
+            playing = true;
             deadline = Time.unscaledTime + StartGrace;
-            player.started += OnStarted;
+            sentFrameEvents = player.sendFrameReadyEvents;
+            player.frameReady += OnFirstFrame;
+            player.sendFrameReadyEvents = true;
             player.loopPointReached += OnFinished;
             player.errorReceived += OnError;
             if (refreshRate > 0)
             {
-                previousPacing = (Application.targetFrameRate, QualitySettings.vSyncCount);
+                frameRateOverride = (Application.targetFrameRate, refreshRate);
                 if (!Application.isMobilePlatform)
                 {
                     // Desktop ignores targetFrameRate with VSync; one VBlank gives native pacing.
+                    previousVSync = QualitySettings.vSyncCount;
                     QualitySettings.vSyncCount = 1;
                 }
                 Application.targetFrameRate = refreshRate;
+            }
+        }
+
+        private void Play()
+        {
+            try
+            {
+                player.Play();
+            }
+            catch (Exception exception)
+            {
+                OnError(player, exception.Message);
             }
         }
 
@@ -132,9 +165,15 @@ namespace Shared.IntroVideo
             played = false;
         }
 
-        // The screen stays hidden over the backdrop until the first frame is ready.
-        private void OnStarted(VideoPlayer source)
+        // The started event only means Play was called; a decoder can still fail before producing a picture.
+        private void OnFirstFrame(VideoPlayer source, long frame)
         {
+            if (retryPending || ended)
+            {
+                return;
+            }
+            firstFrame = true;
+            UnwatchFirstFrame();
             screen.texture = source.texture;
             screen.enabled = true;
             var duration = source.length;
@@ -149,11 +188,31 @@ namespace Shared.IntroVideo
 
         private void OnError(VideoPlayer source, string message)
         {
+            if (ended)
+            {
+                return;
+            }
+            if (!firstFrame && !retried && Time.unscaledTime < deadline)
+            {
+                retried = true;
+                if (TrySetFallbackSource(source))
+                {
+                    // Changing the URL resets preparation. Restart outside the native error callback.
+                    retryPending = true;
+                    return;
+                }
+            }
             IntroVideoLog.LogWarn("The intro video can't play: " + message);
             End();
         }
 
-        private void End()
+        private void UnwatchFirstFrame()
+        {
+            player.frameReady -= OnFirstFrame;
+            player.sendFrameReadyEvents = sentFrameEvents;
+        }
+
+        private void End(bool notify = true)
         {
             if (ended)
             {
@@ -161,24 +220,36 @@ namespace Shared.IntroVideo
             }
 
             ended = true;
-            if (previousPacing is { } pacing)
-            {
-                previousPacing = null;
-                Application.targetFrameRate = pacing.FrameRate;
-                if (!Application.isMobilePlatform)
-                {
-                    QualitySettings.vSyncCount = pacing.VSync;
-                }
-            }
+            playing = false;
+            RestorePacing();
             if (player != null)
             {
-                player.started -= OnStarted;
+                if (!firstFrame)
+                {
+                    UnwatchFirstFrame();
+                }
                 player.loopPointReached -= OnFinished;
                 player.errorReceived -= OnError;
-                player.Stop();
             }
+            // Destroy the view and player together so the last shown texture stays intact until they leave.
             Destroy(gameObject);
-            Ended?.Invoke();
+            if (notify)
+            {
+                Ended?.Invoke();
+            }
+        }
+
+        private void RestorePacing()
+        {
+            // A game can take either setting back independently while the intro is playing.
+            if (frameRateOverride is { } rate && Application.targetFrameRate == rate.Requested)
+            {
+                Application.targetFrameRate = rate.Previous;
+            }
+            if (previousVSync is { } sync && QualitySettings.vSyncCount == 1)
+            {
+                QualitySettings.vSyncCount = sync;
+            }
         }
     }
 }

@@ -15,10 +15,25 @@ namespace Shared.IntroVideo.Tests
     {
         private sealed class PacingIntro : IntroVideo
         {
+            public bool HasFallback { get; set; }
+            public int Fallbacks { get; private set; }
+
             protected override void Awake() { }
             protected override void Start() { }
+
+            protected override bool TrySetFallbackSource(VideoPlayer source)
+            {
+                if (!HasFallback)
+                {
+                    return false;
+                }
+                Fallbacks++;
+                source.url = "baseline.mp4";
+                return true;
+            }
         }
 
+        private const BindingFlags CallbackFlags = BindingFlags.Instance | BindingFlags.NonPublic;
         private Scene scene;
 
         // The test runner's own scene, which can't have another opened beside it while untitled; what a test builds
@@ -55,7 +70,7 @@ namespace Shared.IntroVideo.Tests
         }
 
         [UnityTest]
-        public IEnumerator PacingIsRestoredBeforeEndedOnEveryPlaybackExit()
+        public IEnumerator PacingIsRestoredOnEveryExitWithoutNotifyingDuringTeardown()
         {
             yield return new EnterPlayMode();
             var originalRate = Application.targetFrameRate;
@@ -65,30 +80,33 @@ namespace Shared.IntroVideo.Tests
             try
             {
                 IntroVideoLog.Warn = _ => { };
-                foreach (var exit in new[] { "OnFinished", "OnError", "Update", "disabled", "unloaded" })
+                var exits = new[] { ("OnFinished", 0, 0), ("OnError", 60, 0), ("Update", 0, 3),
+                    ("OnFinished", 60, 3), ("OnApplicationQuit", 0, 0), ("disabled", 0, 0), ("unloaded", 0, 0) };
+                foreach (var (exit, gameRate, gameSync) in exits)
                 {
                     Application.targetFrameRate = 47;
                     QualitySettings.vSyncCount = 2;
-                    var root = new GameObject("Intro", typeof(VideoPlayer));
-                    SceneManager.MoveGameObjectToScene(root, playbackScene);
-                    var player = root.GetComponent<VideoPlayer>();
-                    var intro = root.AddComponent<PacingIntro>();
-                    var fields = new SerializedObject(intro);
-                    fields.FindProperty("player").objectReferenceValue = player;
-                    fields.ApplyModifiedPropertiesWithoutUndo();
+                    var (intro, player) = CreateIntro(playbackScene);
                     var ended = 0;
                     intro.Ended += () =>
                     {
                         ended++;
-                        Assert.AreEqual(47, Application.targetFrameRate, exit);
-                        Assert.AreEqual(2, QualitySettings.vSyncCount, exit);
+                        Assert.AreEqual(gameRate == 0 ? 47 : gameRate, Application.targetFrameRate, exit);
+                        Assert.AreEqual(gameSync == 0 ? 2 : gameSync, QualitySettings.vSyncCount, exit);
                     };
                     intro.BeginPlayback(120);
                     Assert.AreEqual(120, Application.targetFrameRate);
                     Assert.AreEqual(1, QualitySettings.vSyncCount);
+                    if (gameRate != 0)
+                    {
+                        Application.targetFrameRate = gameRate;
+                    }
+                    if (gameSync != 0)
+                    {
+                        QualitySettings.vSyncCount = gameSync;
+                    }
 
                     // Send the same callbacks without depending on a machine's video decoder in batch mode.
-                    const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
                     switch (exit)
                     {
                         case "disabled":
@@ -98,17 +116,22 @@ namespace Shared.IntroVideo.Tests
                             yield return SceneManager.UnloadSceneAsync(playbackScene);
                             break;
                         case "OnError":
-                            typeof(IntroVideo).GetMethod(exit, flags).Invoke(intro, new object[] { player, "test error" });
+                            Send(intro, exit, player, "test error");
                             break;
                         case "Update":
-                            typeof(IntroVideo).GetField("deadline", flags).SetValue(intro, -1f);
-                            typeof(IntroVideo).GetMethod(exit, flags).Invoke(intro, null);
+                            typeof(IntroVideo).GetField("deadline", CallbackFlags).SetValue(intro, -1f);
+                            Send(intro, exit);
+                            break;
+                        case "OnApplicationQuit":
+                            Send(intro, exit);
                             break;
                         default:
-                            typeof(IntroVideo).GetMethod(exit, flags).Invoke(intro, new object[] { player });
+                            Send(intro, exit, player);
                             break;
                     }
-                    Assert.AreEqual(1, ended, exit);
+                    Assert.AreEqual(gameRate == 0 ? 47 : gameRate, Application.targetFrameRate, exit);
+                    Assert.AreEqual(gameSync == 0 ? 2 : gameSync, QualitySettings.vSyncCount, exit);
+                    Assert.AreEqual(exit is "disabled" or "unloaded" or "OnApplicationQuit" ? 0 : 1, ended, exit);
                 }
             }
             finally
@@ -118,6 +141,67 @@ namespace Shared.IntroVideo.Tests
                 IntroVideoLog.Warn = warn;
             }
             yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator StartupErrorRetriesOnceWithinTheOriginalDeadline()
+        {
+            yield return new EnterPlayMode();
+            var warn = IntroVideoLog.Warn;
+            try
+            {
+                IntroVideoLog.Warn = _ => { };
+                var deadline = typeof(IntroVideo).GetField("deadline", CallbackFlags);
+                foreach (var beforePicture in new[] { true, false })
+                {
+                    var (intro, player) = CreateIntro(SceneManager.GetActiveScene());
+                    intro.HasFallback = true;
+                    var ended = 0;
+                    intro.Ended += () => ended++;
+                    intro.BeginPlayback(0);
+                    var originalDeadline = deadline.GetValue(intro);
+                    if (!beforePicture)
+                    {
+                        Send(intro, "OnFirstFrame", player, 0L);
+                    }
+                    Send(intro, "OnError", player, "first failure");
+                    if (beforePicture)
+                    {
+                        Assert.AreEqual(0, ended);
+                        Assert.AreEqual(1, intro.Fallbacks);
+                        StringAssert.EndsWith("baseline.mp4", player.url);
+                        Assert.AreEqual(originalDeadline, deadline.GetValue(intro));
+                        Send(intro, "OnError", player, "fallback failure");
+                    }
+                    Assert.AreEqual(beforePicture ? 1 : 0, intro.Fallbacks);
+                    Assert.AreEqual(1, ended);
+                }
+            }
+            finally
+            {
+                IntroVideoLog.Warn = warn;
+            }
+            yield return new ExitPlayMode();
+        }
+
+        private static (PacingIntro Intro, VideoPlayer Player) CreateIntro(Scene scene)
+        {
+            var root = new GameObject("Intro", typeof(VideoPlayer));
+            SceneManager.MoveGameObjectToScene(root, scene);
+            var player = root.GetComponent<VideoPlayer>();
+            var screen = new GameObject("Screen", typeof(RawImage)).GetComponent<RawImage>();
+            screen.transform.SetParent(root.transform, false);
+            var intro = root.AddComponent<PacingIntro>();
+            var fields = new SerializedObject(intro);
+            fields.FindProperty("player").objectReferenceValue = player;
+            fields.FindProperty("screen").objectReferenceValue = screen;
+            fields.ApplyModifiedPropertiesWithoutUndo();
+            return (intro, player);
+        }
+
+        private static void Send(PacingIntro intro, string callback, params object[] args)
+        {
+            typeof(IntroVideo).GetMethod(callback, CallbackFlags).Invoke(intro, args);
         }
 
         [Test]
