@@ -124,7 +124,15 @@ namespace Shared.Baiyuandian
                 if (surface != null && surface.Call<bool>("isValid") &&
                     release.TryClaim())
                 {
-                    surface.Call("setFrameRate", 0f, DefaultCompatibility, SeamlessOnly);
+                    try
+                    {
+                        surface.Call("setFrameRate", 0f, DefaultCompatibility, SeamlessOnly);
+                    }
+                    catch (Exception exception)
+                    {
+                        Debug.LogWarning("Baiyuandian intro: Android surface vote could not be cleared: " + exception.Message);
+                        return;
+                    }
                     if (Debug.isDebugBuild)
                     {
                         Debug.Log("Baiyuandian intro: Android surface vote cleared.");
