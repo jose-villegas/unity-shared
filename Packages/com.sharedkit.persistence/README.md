@@ -16,7 +16,9 @@ what happened, and the game decides what to do about it.**
   is none; otherwise it isn't known, and no reason to begin a new game.
 - **`Offline`** was never sent. **`NoAnswer`** may have arrived: a load tells, and the next save recognises it as the
   game's own.
-- **`Unreadable` and `NewerVersion`** stay as they are and can't be saved over. `SetAsideAsync` moves one to a name of its
+- **`Unreadable` and `NewerVersion`** stay as they are and aren't saved over, unless the player gives one up: after
+  `GiveUp` with the answer that told of it, the next save replaces exactly that one in one step. If that save fails or is
+  cut off, a state before it that can be read is still there. `SetAsideAsync` moves one to a name of its
   own, which the answer's `Detail` gives, and the state before it to the same name with `-older` behind it. It moves
   nothing unless both are kept. `ListAsync("fleet.kept-")` finds them again.
 - **Versions.** Raise a document's version whenever losing a new field would matter. An older build reads a save of the

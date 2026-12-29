@@ -17,7 +17,7 @@ namespace Shared.Persistence
     /// Linux it isn't in a built player, where Unity's file locks hold within one process only.
     /// </para>
     /// </summary>
-    public sealed class FileBackend : ISaveBackend
+    public sealed class FileBackend : ISaveBackend, IReplacingBackend
     {
         private const string Start = "save.";
         private const string LockName = "lock";
@@ -73,26 +73,60 @@ namespace Shared.Persistence
                     return new BackendAnswer(stored.Status, detail: stored.Detail);
                 }
 
-                if (stored.Current?.Revision != expected)
+                return stored.Current?.Revision == expected
+                    ? Put(OtherPath(name, stored.Current), stored.Current, bytes)
+                    : new BackendAnswer(SaveStatus.Conflict);
+            });
+        }
+
+        Task<BackendAnswer> IReplacingBackend.ReplaceAsync(string name, byte[] bytes, string expected, bool keepsOlder)
+        {
+            return Answer(() =>
+            {
+                var stored = Look(name);
+                if (stored.Current == null || stored.Current.Revision != expected)
                 {
                     return new BackendAnswer(SaveStatus.Conflict);
                 }
 
-                var path = stored.Current?.Path == PathOf(name, 0) ? PathOf(name, 1) : PathOf(name, 0);
-                var file = Open(path, FileMode.Create, FileAccess.Write, FileShare.None);
-                try
+                if (stored.Current.State == FileCopyState.Whole)
                 {
-                    var revision = FileCopy.Write(file, (stored.Current?.Number ?? 0) + 1, bytes, BeforeFinishing);
-                    file.Dispose();
-                    return new BackendAnswer(SaveStatus.Done, revision: revision);
+                    var path = keepsOlder ? stored.Current.Path : OtherPath(name, stored.Current);
+                    return Put(path, stored.Current, bytes);
                 }
-                catch
+
+                if (stored.Older?.State == FileCopyState.Whole)
                 {
-                    // What was here is gone already, and on a full disk the rest is only in the way.
-                    Clear(file, path);
-                    throw;
+                    return Put(stored.Current.Path, stored.Older, bytes);
                 }
+
+                // A damaged file counts as the later one whatever its number, so it has to go, but not before the save is stored.
+                var answer = Put(OtherPath(name, stored.Current), null, bytes);
+                File.Delete(stored.Current.Path);
+                return answer;
             });
+        }
+
+        private BackendAnswer Put(string path, FileCopy before, byte[] bytes)
+        {
+            var file = Open(path, FileMode.Create, FileAccess.Write, FileShare.None);
+            try
+            {
+                var revision = FileCopy.Write(file, (before?.Number ?? 0) + 1, bytes, BeforeFinishing);
+                file.Dispose();
+                return new BackendAnswer(SaveStatus.Done, revision: revision);
+            }
+            catch
+            {
+                // What was here is gone already, and on a full disk the rest is only in the way.
+                Clear(file, path);
+                throw;
+            }
+        }
+
+        private string OtherPath(string name, FileCopy copy)
+        {
+            return copy?.Path == PathOf(name, 0) ? PathOf(name, 1) : PathOf(name, 0);
         }
 
         public Task<BackendAnswer> DeleteAsync(string name, string expected)

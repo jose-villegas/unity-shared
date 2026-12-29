@@ -11,7 +11,7 @@ namespace Shared.Persistence
     /// Keeps small saves in <see cref="PlayerPrefs"/>, each as one text under the game's prefix and its name. Everything
     /// runs on the main thread and is done when the call returns. Unity doesn't say whether the device took it.
     /// </summary>
-    public sealed class PlayerPrefsBackend : ISaveBackend
+    public sealed class PlayerPrefsBackend : ISaveBackend, IReplacingBackend
     {
         /// <summary>What Unity advises for one value.</summary>
         public const int UsualLongestText = 2048;
@@ -65,12 +65,24 @@ namespace Shared.Persistence
                 return Answer(new BackendAnswer(StatusOf(stored), detail: ProblemOf(stored)));
             }
 
+            return Put(name, bytes, stored, expected);
+        }
+
+        Task<BackendAnswer> IReplacingBackend.ReplaceAsync(string name, byte[] bytes, string expected, bool keepsOlder)
+        {
+            return Put(name, bytes, Look(name), expected);
+        }
+
+        private Task<BackendAnswer> Put(string name, byte[] bytes, FileCopy stored, string expected)
+        {
             if (stored?.Revision != expected)
             {
                 return Answer(new BackendAnswer(SaveStatus.Conflict));
             }
 
-            var line = FileCopy.LineOf((stored?.Number ?? 0) + 1, bytes, out var revision);
+            // The number of a damaged one means nothing.
+            var before = stored?.State == FileCopyState.Whole ? stored.Number : 0;
+            var line = FileCopy.LineOf(before + 1, bytes, out var revision);
             var text = Convert.ToBase64String(line.Concat(bytes).ToArray());
             if (text.Length > longestText && !name.Contains(OpenDocument.Kept))
             {

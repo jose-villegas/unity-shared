@@ -4,6 +4,8 @@
 
 - `LoadOnWorkerAsync` and `ListOnWorkerAsync` read saves on the device without holding up the main thread. A game's own
   `ISaves` or `ISaveDocument` has to add them; backends stay as they are.
+- `GiveUp` lets the next save replace an unreadable save, without a delete before it. An own `ISaveDocument` has to add
+  it too.
 
 ## 0.1.0
 

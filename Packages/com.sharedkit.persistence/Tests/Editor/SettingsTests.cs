@@ -762,6 +762,11 @@ namespace Shared.Persistence.Tests
                 return Saves[Saves.Count - 1].Task;
             }
 
+            public void GiveUp(SaveAnswer<SettingsSave> seen)
+            {
+                throw new NotSupportedException();
+            }
+
             public void Rebase(SaveAnswer<SettingsSave> seen)
             {
             }

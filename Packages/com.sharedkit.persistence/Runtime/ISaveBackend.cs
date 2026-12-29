@@ -60,4 +60,19 @@ namespace Shared.Persistence
         /// <summary>The names stored that start with <paramref name="prefix"/>, in ordinal order.</summary>
         Task<SaveList> ListAsync(string prefix);
     }
+
+    /// <summary>
+    /// For a store that itself notices damage and takes no write then, or that writes over the older state in place.
+    /// Over any other, what the game gave up is replaced by an ordinary write.
+    /// </summary>
+    internal interface IReplacingBackend
+    {
+        /// <summary>
+        /// Writes in place of <paramref name="expected"/>, which the game cannot read, if that is still what is stored.
+        /// </summary>
+        /// <param name="keepsOlder">
+        /// The state before can be read. It stays, and is what is stored if this write fails or is cut off.
+        /// </param>
+        Task<BackendAnswer> ReplaceAsync(string name, byte[] bytes, string expected, bool keepsOlder);
+    }
 }

@@ -57,6 +57,14 @@ namespace Shared.Persistence
         Task<SaveAnswer<T>> SetAsideAsync(CancellationToken ct = default);
 
         /// <summary>
+        /// The player gives up a save that is <see cref="SaveStatus.Unreadable"/> or of a
+        /// <see cref="SaveStatus.NewerVersion"/>, with the state before it: the next save takes its place in one step, if
+        /// what is stored is still exactly what this answer was about. Until that save is stored, a state before it that
+        /// can be read stays.
+        /// </summary>
+        void GiveUp(SaveAnswer<T> seen);
+
+        /// <summary>
         /// The game has seen this answer: the next save follows the state it brought. Taking that state over or saving
         /// its own again is up to the game.
         /// </summary>

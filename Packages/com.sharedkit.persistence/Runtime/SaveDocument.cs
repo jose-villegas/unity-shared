@@ -41,6 +41,10 @@ namespace Shared.Persistence
         private string unreadable;
         private readonly HashSet<string> unanswered = new();
 
+        // The basis is one that the game gave up, and the state before it, which is stored again if replacing it fails.
+        private bool replacing;
+        private string fallback;
+
         // Where a save that couldn't be set aside to the end was going to.
         private string asideName;
 
@@ -89,6 +93,21 @@ namespace Shared.Persistence
             return Ask(Kind.SetAside, null, ct);
         }
 
+        public void GiveUp(SaveAnswer<T> seen)
+        {
+            if (seen == null)
+            {
+                throw new ArgumentNullException(nameof(seen));
+            }
+
+            if (!IsKept(seen.Status))
+            {
+                throw new ArgumentException("Only what can't be read is given up.", nameof(seen));
+            }
+
+            Enqueue(new Request(Kind.Rebase) { Seen = seen, IsGivenUp = true }, default, out _);
+        }
+
         public void Rebase(SaveAnswer<T> seen)
         {
             if (seen == null)
@@ -98,7 +117,7 @@ namespace Shared.Persistence
 
             if (IsKept(seen.Status))
             {
-                throw new ArgumentException("What can't be read is set aside or deleted, not written over.", nameof(seen));
+                throw new ArgumentException("What can't be read is given up, set aside or deleted.", nameof(seen));
             }
 
             Enqueue(new Request(Kind.Rebase) { Seen = seen }, default, out _);
@@ -299,7 +318,9 @@ namespace Shared.Persistence
             var bytes = envelope.Wrap(format.Write(value));
             while (true)
             {
-                var answer = await BackendCall(() => backend.WriteAsync(type.Name, bytes, basis), SaveStatus.NoAnswer);
+                var answer = await BackendCall(() => replacing && backend is IReplacingBackend store
+                    ? store.ReplaceAsync(type.Name, bytes, basis, fallback != null)
+                    : backend.WriteAsync(type.Name, bytes, basis), SaveStatus.NoAnswer);
                 switch (answer.Status)
                 {
                     case SaveStatus.Done:
@@ -310,7 +331,7 @@ namespace Shared.Persistence
                     case SaveStatus.Unreadable:
                     case SaveStatus.NewerVersion:
                         var read = await ReadAsync(false);
-                        if (answer.Status == SaveStatus.Conflict && IsOwn(read))
+                        if (answer.Status == SaveStatus.Conflict && (IsOwn(read) || IsFallback(read)))
                         {
                             continue;
                         }
@@ -483,7 +504,15 @@ namespace Shared.Persistence
                 known = true;
                 if (request.Seen == unseen)
                 {
-                    // It can be deleted now, but never saved over.
+                    if (request.IsGivenUp)
+                    {
+                        var before = unseen.TryGetCurrent(out var state) ? state.Revision : null;
+                        Know(unreadable);
+                        (replacing, fallback) = (true, before);
+                        return;
+                    }
+
+                    // It can be deleted now, but not saved over.
                     knownSince = heldSince;
                     basis = null;
                     removable = unreadable;
@@ -521,6 +550,7 @@ namespace Shared.Persistence
             knownSince = ++clock;
             basis = revision;
             removable = revision;
+            (replacing, fallback) = (false, null);
             unseen = null;
             unanswered.Clear();
         }
@@ -533,9 +563,27 @@ namespace Shared.Persistence
                 return false;
             }
 
+            Follow(read);
+            return true;
+        }
+
+        // Replacing what the game gave up failed or was cut off, which left the state before it. That was given up too.
+        private bool IsFallback(Reading read)
+        {
+            if (fallback == null || read.Revision != fallback)
+            {
+                return false;
+            }
+
+            Follow(read);
+            return true;
+        }
+
+        private void Follow(Reading read)
+        {
             basis = read.Revision;
             removable = read.Revision;
-            return true;
+            (replacing, fallback) = (false, null);
         }
 
         /// <summary>Holds later saves back until the game has seen what is stored.</summary>
@@ -663,6 +711,9 @@ namespace Shared.Persistence
 
             /// <summary>The load whose answer, in <see cref="Seen"/>, the game has.</summary>
             internal Request Load;
+
+            /// <summary>The player gave up what <see cref="Seen"/> told of.</summary>
+            internal bool IsGivenUp;
 
             internal Request(Kind kind)
             {
