@@ -16,8 +16,6 @@ namespace Shared.Baiyuandian.Tests
 {
     public class StudioTests
     {
-        private static readonly string[] TerminalFailures = { "error", "timeout" };
-
         [TestCase(60, 0, 120, 60, 60)]
         [TestCase(90, 0, 120, 90, 90)]
         [TestCase(120, 0, 120, 120, 120)]
@@ -170,9 +168,23 @@ namespace Shared.Baiyuandian.Tests
         }
 
         [UnityTest]
-        public IEnumerator StandaloneSceneFinishesAfterPlaybackFailure([ValueSource(nameof(TerminalFailures))] string failure)
+        public IEnumerator StandaloneSceneFinishesAfterDecoderError()
         {
             yield return new EnterPlayMode();
+            AssertTerminalHandoff(timeout: false);
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator StandaloneSceneFinishesAfterTimeout()
+        {
+            yield return new EnterPlayMode();
+            AssertTerminalHandoff(timeout: true);
+            yield return new ExitPlayMode();
+        }
+
+        private static void AssertTerminalHandoff(bool timeout)
+        {
             var introType = typeof(Shared.IntroVideo.IntroVideo);
             const BindingFlags callbacks = BindingFlags.Instance | BindingFlags.NonPublic;
             var previousRate = Application.targetFrameRate;
@@ -180,6 +192,15 @@ namespace Shared.Baiyuandian.Tests
             var warn = Shared.IntroVideo.IntroVideoLog.Warn;
             var root = new GameObject("Studio failure test");
             root.SetActive(false);
+            var notifications = 0;
+            void Finished()
+            {
+                notifications++;
+                Assert.IsTrue(StudioOpening.Finished);
+                Assert.AreEqual(previousRate, Application.targetFrameRate);
+                Assert.AreEqual(previousSync, QualitySettings.vSyncCount);
+            }
+
             try
             {
                 Shared.IntroVideo.IntroVideoLog.Warn = _ => { };
@@ -188,26 +209,19 @@ namespace Shared.Baiyuandian.Tests
                 var settings = new SerializedObject(intro);
                 settings.FindProperty("player").objectReferenceValue = player;
                 settings.ApplyModifiedPropertiesWithoutUndo();
-                var notifications = 0;
-                StudioOpening.FinishedChanged += () =>
-                {
-                    notifications++;
-                    Assert.IsTrue(StudioOpening.Finished);
-                    Assert.AreEqual(previousRate, Application.targetFrameRate);
-                    Assert.AreEqual(previousSync, QualitySettings.vSyncCount);
-                };
+                StudioOpening.FinishedChanged += Finished;
                 Assert.IsFalse(StudioOpening.Finished);
                 introType.GetMethod("BeginPlayback", callbacks).Invoke(intro, new object[] { 120 });
                 Assert.AreEqual(120, Application.targetFrameRate);
 
-                if (failure == "error")
-                {
-                    introType.GetMethod("OnError", callbacks).Invoke(intro, new object[] { player, "test decoder error" });
-                }
-                else
+                if (timeout)
                 {
                     introType.GetField("deadline", callbacks).SetValue(intro, -1f);
                     introType.GetMethod("Update", callbacks).Invoke(intro, null);
+                }
+                else
+                {
+                    introType.GetMethod("OnError", callbacks).Invoke(intro, new object[] { player, "test decoder error" });
                 }
 
                 Assert.IsTrue(StudioOpening.Finished);
@@ -217,12 +231,12 @@ namespace Shared.Baiyuandian.Tests
             }
             finally
             {
+                StudioOpening.FinishedChanged -= Finished;
                 Application.targetFrameRate = previousRate;
                 QualitySettings.vSyncCount = previousSync;
                 Shared.IntroVideo.IntroVideoLog.Warn = warn;
                 if (root != null) { Object.DestroyImmediate(root); }
             }
-            yield return new ExitPlayMode();
         }
 
         [UnityTest]
