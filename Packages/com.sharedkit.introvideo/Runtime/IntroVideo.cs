@@ -24,6 +24,7 @@ namespace Shared.IntroVideo
         // Past the clip's end, for a frame or two dropped on the way.
         private const float EndGrace = 1f;
         private const double ReleaseGraceSeconds = 0.25;
+        private const double ReleaseLimitSeconds = 1;
 
         [SerializeField] private VideoPlayer player;
         [SerializeField] private AudioSource sound;
@@ -374,7 +375,8 @@ namespace Shared.IntroVideo
         {
             try
             {
-                var until = Time.realtimeSinceStartupAsDouble + ReleaseGraceSeconds;
+                var began = Time.realtimeSinceStartupAsDouble;
+                var until = began + ReleaseGraceSeconds;
                 while (!PlaybackReleased && Time.realtimeSinceStartupAsDouble < until)
                 {
                     await Awaitable.NextFrameAsync(quit);
@@ -385,7 +387,12 @@ namespace Shared.IntroVideo
                 }
                 while (!PlaybackReleased)
                 {
-                    // A claimed native clear must finish before the game can vote.
+                    // Give a claimed native clear time to finish, but never block game startup indefinitely.
+                    if (Time.realtimeSinceStartupAsDouble >= began + ReleaseLimitSeconds)
+                    {
+                        IntroVideoLog.LogWarn("Playback rate release did not finish within one second; continuing.");
+                        break;
+                    }
                     await Awaitable.NextFrameAsync(quit);
                 }
             }

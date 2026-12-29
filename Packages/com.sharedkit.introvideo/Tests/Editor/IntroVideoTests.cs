@@ -193,14 +193,21 @@ namespace Shared.IntroVideo.Tests
             yield return new EnterPlayMode();
             var originalRate = Application.targetFrameRate;
             var originalSync = QualitySettings.vSyncCount;
+            var warn = IntroVideoLog.Warn;
             try
             {
-                foreach (var mode in new[] { "acknowledged", "queued", "claimed" })
+                foreach (var mode in new[] { "acknowledged", "queued", "claimed", "stalled" })
                 {
+                    var warnings = 0;
+                    IntroVideoLog.Warn = message =>
+                    {
+                        StringAssert.Contains("one second", message);
+                        warnings++;
+                    };
                     Application.targetFrameRate = 47;
                     var (intro, player) = CreateIntro(SceneManager.GetActiveScene());
                     intro.ReleasePending = true;
-                    intro.ReleaseClaimed = mode == "claimed";
+                    intro.ReleaseClaimed = mode is "claimed" or "stalled";
                     intro.Ended += intro.RecordEnd;
                     intro.BeginPlayback(120);
                     var began = Time.realtimeSinceStartupAsDouble;
@@ -218,15 +225,24 @@ namespace Shared.IntroVideo.Tests
                         Assert.GreaterOrEqual(Time.realtimeSinceStartupAsDouble - began, 0.25);
                         Assert.IsNull(intro.RateAtEnd);
                         Assert.AreEqual(120, Application.targetFrameRate);
-                        intro.ReleasePending = false;
+                        if (mode == "claimed")
+                        {
+                            intro.ReleasePending = false;
+                        }
                     }
                     yield return new WaitUntil(() => intro.RateAtEnd != null, TimeSpan.FromSeconds(3),
                         () => Assert.Fail("Playback did not hand off."));
                     Assert.AreEqual(47, intro.RateAtEnd);
                     Assert.AreEqual(mode == "acknowledged" ? 0 : 1, intro.CancelledReleases);
+                    Assert.AreEqual(mode == "stalled" ? 1 : 0, warnings);
                     if (mode == "queued")
                     {
                         Assert.GreaterOrEqual(Time.realtimeSinceStartupAsDouble - began, 0.25);
+                    }
+                    if (mode == "stalled")
+                    {
+                        Assert.IsTrue(intro.ReleasePending, "A stalled clear must hand off without acknowledgement.");
+                        Assert.GreaterOrEqual(Time.realtimeSinceStartupAsDouble - began, 1);
                     }
                 }
             }
@@ -234,6 +250,7 @@ namespace Shared.IntroVideo.Tests
             {
                 Application.targetFrameRate = originalRate;
                 QualitySettings.vSyncCount = originalSync;
+                IntroVideoLog.Warn = warn;
             }
             yield return new ExitPlayMode();
         }

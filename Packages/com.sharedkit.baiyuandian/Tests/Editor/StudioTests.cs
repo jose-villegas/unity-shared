@@ -17,15 +17,20 @@ namespace Shared.Baiyuandian.Tests
     public class StudioTests
     {
         [Test]
-        public void QueuedSurfaceClearCanBeAbandonedButAClaimedClearMustFinish()
+        public void LateCallbackCannotClearAnAbandonedVote()
         {
             var queued = new SurfaceVoteRelease();
             Assert.IsTrue(queued.Queue());
             Assert.IsFalse(queued.CanVote);
             Assert.IsTrue(queued.TryAbandon());
+            Assert.IsFalse(queued.TryAbandon(), "Only one caller may report the abandonment.");
             Assert.IsTrue(queued.IsReleased);
             Assert.IsFalse(queued.TryClaim(), "The queued UI callback must no longer write zero.");
+        }
 
+        [Test]
+        public void ClaimedSurfaceClearCannotBeAbandoned()
+        {
             var claimed = new SurfaceVoteRelease();
             Assert.IsTrue(claimed.Queue());
             Assert.IsTrue(claimed.TryClaim());
