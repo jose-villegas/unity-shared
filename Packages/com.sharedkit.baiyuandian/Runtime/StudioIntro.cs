@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -7,11 +8,16 @@ using UnityEngine.Video;
 namespace Shared.Baiyuandian
 {
     [AddComponentMenu("")]
-    internal sealed class StudioIntro : BaiyuandianIntro
+    internal class StudioIntro : BaiyuandianIntro
     {
+        internal const double MaxPictureHoldSeconds = 5;
+
         protected override bool PrepareEarly => true;
         protected override bool FinishWhenDisabled => true;
         private RenderTexture picture;
+        private Canvas heldCanvas;
+
+        internal Func<CancellationToken, Awaitable> EndOfSceneFrame { get; set; } = Awaitable.EndOfFrameAsync;
 
         protected override void PrepareOutput(VideoPlayer source)
         {
@@ -40,7 +46,7 @@ namespace Shared.Baiyuandian
             source.targetTexture = null;
             source.Stop();
             GetComponent<AudioListener>().enabled = false;
-            GetComponent<Canvas>().sortingOrder = short.MaxValue;
+            var canvas = GetComponent<Canvas>() ?? throw new InvalidOperationException("The studio canvas is missing.");
             var backdrop = new GameObject("Studio backdrop", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
             backdrop.color = Color.black;
             backdrop.raycastTarget = false;
@@ -51,26 +57,48 @@ namespace Shared.Baiyuandian
             backdrop.rectTransform.offsetMin = Vector2.zero;
             backdrop.rectTransform.offsetMax = Vector2.zero;
             DontDestroyOnLoad(gameObject);
-            SceneManager.sceneLoaded += RetireAfterSceneFrame;
+            heldCanvas = canvas;
             return true;
         }
 
         private async void RetireAfterSceneFrame(Scene scene, LoadSceneMode mode)
         {
-            if (mode != LoadSceneMode.Single)
-            {
-                return;
-            }
             SceneManager.sceneLoaded -= RetireAfterSceneFrame;
+            heldCanvas.sortingOrder = short.MaxValue;
             var quit = destroyCancellationToken;
             try
             {
-                await Awaitable.EndOfFrameAsync(quit);
-                Destroy(gameObject);
+                await EndOfSceneFrame(quit);
+                RetirePicture();
             }
             catch (OperationCanceledException) when (quit.IsCancellationRequested)
             {
             }
+        }
+
+        private async void RetireAtDeadline()
+        {
+            var until = Time.realtimeSinceStartupAsDouble + MaxPictureHoldSeconds;
+            var quit = destroyCancellationToken;
+            try
+            {
+                while (Time.realtimeSinceStartupAsDouble < until)
+                {
+                    await Awaitable.NextFrameAsync(quit);
+                }
+                Debug.LogWarning($"Baiyuandian intro: held picture reached its {MaxPictureHoldSeconds:0}-second limit; removing it.");
+                RetirePicture();
+            }
+            catch (OperationCanceledException) when (quit.IsCancellationRequested)
+            {
+            }
+        }
+
+        private void RetirePicture()
+        {
+            SceneManager.sceneLoaded -= RetireAfterSceneFrame;
+            heldCanvas.enabled = false;
+            Destroy(gameObject);
         }
 
         private void OnDestroy()
@@ -84,6 +112,11 @@ namespace Shared.Baiyuandian
 
         protected override void OnPlaybackEnded()
         {
+            if (heldCanvas != null)
+            {
+                SceneManager.sceneLoaded += RetireAfterSceneFrame;
+                RetireAtDeadline();
+            }
             StudioOpening.Finish();
         }
 

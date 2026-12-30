@@ -9,7 +9,7 @@ Install both Git dependencies in `Packages/manifest.json`:
 
 1. Put `Packages/com.sharedkit.baiyuandian/Runtime/Studio.unity` first in the build's scene list.
 2. Subscribe to `StudioOpening.FinishedChanged` and check `StudioOpening.Finished` after subscribing in case it has already finished.
-3. On `Finished`, unsubscribe and launch your own game scene. If a clip played, the studio holds its last picture and black backdrop through the first frame of the next scene loaded in Single mode. WebGL and a missing Editor preview finish without playing.
+3. On `Finished`, unsubscribe and launch your own game scene. If a clip played, the studio holds its last picture and black backdrop through the first frame of the next loaded scene, including an additive scene. The canvas keeps its original order until that load, then switches off immediately at the end of the frame. If no scene takes over within five seconds of `Finished`, the studio removes the picture and logs a warning. WebGL and a missing Editor preview finish without playing.
 
 The scene handles its own picture and audio, with no skip input. The picture uses 50% of its fitted width and height in landscape and the full fit in portrait. Existing games can temporarily keep the embedded component through **Tools → Baiyuandian → Add intro to active scene** while migrating. Upgrade `baiyuandian` and `introvideo` together. The extra clips add about 3 MB to the build. An embedded component's `Ended` event is silent on disable and teardown; the standalone scene signals `Finished` when disabled during playback or preparation, and stays silent when the app quits.
 

@@ -8,6 +8,7 @@ using Shared.IntroVideo.Editor;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 using UnityEngine.Video;
@@ -317,6 +318,149 @@ namespace Shared.Baiyuandian.Tests
                 Shared.IntroVideo.IntroVideoLog.Warn = warn;
                 if (root != null) { Object.DestroyImmediate(root); }
             }
+        }
+
+        private sealed class HoldingStudio : StudioIntro
+        {
+            public bool ThrowOnHold { get; set; }
+            protected override void Awake() { }
+            protected override void Start() { }
+
+            protected override bool HoldPicture(VideoPlayer source)
+            {
+                if (ThrowOnHold)
+                {
+                    throw new System.InvalidOperationException("test hold failure");
+                }
+                return base.HoldPicture(source);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator HoldsThroughTheFirstSingleSceneFrame()
+        {
+            yield return new EnterPlayMode();
+            yield return CheckSceneFrame(LoadSceneMode.Single);
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator HoldsThroughTheFirstAdditiveSceneFrame()
+        {
+            yield return new EnterPlayMode();
+            yield return CheckSceneFrame(LoadSceneMode.Additive);
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator RemovesTheHeldPictureWhenNoSceneLoads()
+        {
+            yield return new EnterPlayMode();
+            var intro = CreateHoldingStudio(out var texture);
+            LogAssert.Expect(LogType.Warning, $"Baiyuandian intro: held picture reached its {StudioIntro.MaxPictureHoldSeconds:0}-second limit; removing it.");
+            EndPlayback(intro);
+            Assert.IsTrue(StudioOpening.Finished);
+            Assert.IsTrue(intro.GetComponent<Canvas>().enabled);
+            yield return new WaitUntil(() => intro == null && texture == null,
+                System.TimeSpan.FromSeconds(StudioIntro.MaxPictureHoldSeconds + 2),
+                () => Assert.Fail("The held view or texture outlived its deadline."));
+            Assert.IsTrue(intro == null && texture == null);
+            yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator HoldFailureStillFinishesExactlyOnce()
+        {
+            yield return new EnterPlayMode();
+            var intro = CreateHoldingStudio(out var texture);
+            intro.ThrowOnHold = true;
+            var notifications = 0;
+            void Finished() => notifications++;
+            StudioOpening.FinishedChanged += Finished;
+            var warn = Shared.IntroVideo.IntroVideoLog.Warn;
+            string warning = null;
+            try
+            {
+                Shared.IntroVideo.IntroVideoLog.Warn = message => warning = message;
+                EndPlayback(intro);
+                EndPlayback(intro);
+                Assert.IsTrue(StudioOpening.Finished);
+                Assert.AreEqual(1, notifications);
+                StringAssert.Contains("test hold failure", warning);
+                yield return new WaitUntil(() => intro == null && texture == null, System.TimeSpan.FromSeconds(2),
+                    () => Assert.Fail("The failed hold left its view or texture alive."));
+                Assert.IsTrue(intro == null && texture == null);
+            }
+            finally
+            {
+                StudioOpening.FinishedChanged -= Finished;
+                Shared.IntroVideo.IntroVideoLog.Warn = warn;
+            }
+            yield return new ExitPlayMode();
+        }
+
+        private static IEnumerator CheckSceneFrame(LoadSceneMode mode)
+        {
+            var intro = CreateHoldingStudio(out var texture);
+            var canvas = intro.GetComponent<Canvas>();
+            var image = intro.GetComponentInChildren<RawImage>();
+            var boundary = new AwaitableCompletionSource();
+            var waitingForFrameEnd = false;
+            // EndOfFrameAsync does not run in the batch Editor; explicitly advance its boundary.
+            intro.EndOfSceneFrame = _ =>
+            {
+                waitingForFrameEnd = true;
+                return boundary.Awaitable;
+            };
+            EndPlayback(intro);
+            Assert.IsTrue(StudioOpening.Finished);
+            Assert.IsTrue(canvas.enabled);
+            Assert.AreEqual(7, canvas.sortingOrder);
+            Assert.AreSame(texture, image.texture);
+            var preview = BaiyuandianIntro.EditorPreview;
+            try
+            {
+                BaiyuandianIntro.EditorPreview = null;
+                yield return EditorSceneManager.LoadSceneAsyncInPlayMode(
+                    "Packages/com.sharedkit.baiyuandian/Runtime/Studio.unity", new LoadSceneParameters(mode));
+                Assert.IsTrue(waitingForFrameEnd);
+                Assert.IsTrue(canvas.enabled);
+                Assert.AreEqual(short.MaxValue, canvas.sortingOrder);
+                Assert.AreSame(texture, image.texture);
+                boundary.SetResult();
+                Assert.IsFalse(canvas.enabled, "Retirement disables the canvas before destroying it.");
+                yield return new WaitUntil(() => intro == null && texture == null, System.TimeSpan.FromSeconds(2),
+                    () => Assert.Fail("Scene handoff left its studio view or texture alive."));
+                Assert.IsTrue(intro == null && texture == null);
+            }
+            finally
+            {
+                BaiyuandianIntro.EditorPreview = preview;
+            }
+        }
+
+        private static HoldingStudio CreateHoldingStudio(out RenderTexture texture)
+        {
+            var root = new GameObject("Held studio test", typeof(Canvas), typeof(AudioListener), typeof(VideoPlayer));
+            root.GetComponent<Canvas>().sortingOrder = 7;
+            root.GetComponent<AudioListener>().enabled = false;
+            var image = new GameObject("Screen", typeof(RawImage)).GetComponent<RawImage>();
+            image.transform.SetParent(root.transform, false);
+            var intro = root.AddComponent<HoldingStudio>();
+            texture = new RenderTexture(16, 16, 0);
+            Assert.IsTrue(texture.Create());
+            image.texture = texture;
+            const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(StudioIntro).GetField("picture", fields).SetValue(intro, texture);
+            typeof(Shared.IntroVideo.IntroVideo).GetField("firstFrame", fields).SetValue(intro, true);
+            typeof(Shared.IntroVideo.IntroVideo).GetField("player", fields).SetValue(intro, root.GetComponent<VideoPlayer>());
+            return intro;
+        }
+
+        private static void EndPlayback(StudioIntro intro)
+        {
+            typeof(Shared.IntroVideo.IntroVideo).GetMethod("OnFinished", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(intro, new object[] { intro.GetComponent<VideoPlayer>() });
         }
 
         [UnityTest]

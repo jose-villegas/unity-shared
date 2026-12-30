@@ -370,7 +370,19 @@ namespace Shared.IntroVideo
                     player.prepareCompleted -= OnPrepared;
                 }
             }
-            if (!notify || !firstFrame || !isActiveAndEnabled || !HoldPicture(player))
+            var holding = false;
+            if (notify && firstFrame && isActiveAndEnabled)
+            {
+                try
+                {
+                    holding = HoldPicture(player);
+                }
+                catch (Exception exception)
+                {
+                    IntroVideoLog.LogWarn("The intro picture could not be held: " + exception.Message);
+                }
+            }
+            if (!holding)
             {
                 Destroy(gameObject);
             }
