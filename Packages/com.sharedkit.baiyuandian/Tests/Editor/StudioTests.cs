@@ -86,25 +86,21 @@ namespace Shared.Baiyuandian.Tests
         public void BuildRecognizesAFirstSceneWithOnlyAGameSubclass()
         {
             var path = AssetDatabase.GenerateUniqueAssetPath("Assets/IntroTest.unity");
-            var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
-            GameIntro intro = null;
+            var original = SceneManager.GetActiveScene();
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
             try
             {
-                Assert.IsTrue(EditorSceneManager.SaveScene(scene, path, true));
+                Assert.IsTrue(EditorSceneManager.SaveScene(scene, path));
                 Assert.IsFalse(StudioBuilder.UsesIntro(path));
-                var layout = IntroVideoLayout.Default;
-                layout.Name = System.Guid.NewGuid().ToString();
-                intro = IntroVideoBuilder.Build<GameIntro>(scene, null, layout);
-                Assert.IsTrue(EditorSceneManager.SaveScene(scene, path, true));
+                IntroVideoBuilder.Build<GameIntro>(scene, null, IntroVideoLayout.Default);
+                Assert.IsTrue(EditorSceneManager.SaveScene(scene));
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
                 Assert.IsTrue(StudioBuilder.UsesIntro(path));
             }
             finally
             {
-                if (intro != null)
-                {
-                    UnityEngine.Object.DestroyImmediate(intro.gameObject);
-                }
+                SceneManager.SetActiveScene(original);
+                EditorSceneManager.CloseScene(scene, true);
                 AssetDatabase.DeleteAsset(path);
             }
         }
@@ -482,11 +478,17 @@ namespace Shared.Baiyuandian.Tests
                 .Invoke(intro, new object[] { intro.GetComponent<VideoPlayer>() });
         }
 
+        private sealed class LayoutIntro : BaiyuandianIntro
+        {
+            // Exercise the real OnEnable and resize handlers without the app-wide once-only playback gate.
+            protected override void Awake() { }
+            protected override void Start() { }
+        }
+
         [UnityTest]
         public IEnumerator LandscapeScalesThePictureOnEnableAndRotation()
         {
             yield return new EnterPlayMode();
-            var preview = BaiyuandianIntro.EditorPreview;
             var root = new GameObject("Intro", typeof(RectTransform));
             root.SetActive(false);
             try
@@ -495,12 +497,7 @@ namespace Shared.Baiyuandian.Tests
                 bounds.sizeDelta = new Vector2(1920, 1080);
                 var picture = new GameObject("Screen", typeof(RawImage)).GetComponent<RectTransform>();
                 picture.SetParent(bounds, false);
-                var intro = root.AddComponent<BaiyuandianIntro>();
-                var fields = new SerializedObject(intro);
-                fields.FindProperty("player").objectReferenceValue = root.AddComponent<VideoPlayer>();
-                fields.ApplyModifiedPropertiesWithoutUndo();
-                // Exercise Awake and OnEnable; destroy before Start requests the decoder.
-                BaiyuandianIntro.EditorPreview = () => Path.GetFullPath("preview.mp4");
+                root.AddComponent<LayoutIntro>();
                 root.SetActive(true);
                 Assert.AreEqual(Vector3.one * 0.5f, picture.localScale);
                 Assert.AreEqual(Vector3.one, bounds.localScale);
@@ -510,7 +507,6 @@ namespace Shared.Baiyuandian.Tests
             }
             finally
             {
-                BaiyuandianIntro.EditorPreview = preview;
                 Object.DestroyImmediate(root);
             }
             yield return new ExitPlayMode();
