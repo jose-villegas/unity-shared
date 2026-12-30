@@ -356,6 +356,12 @@ namespace Shared.Baiyuandian.Tests
         public IEnumerator RemovesTheHeldPictureWhenNoSceneLoads()
         {
             yield return new EnterPlayMode();
+            yield return CheckHoldDeadline();
+            yield return new ExitPlayMode();
+        }
+
+        private static IEnumerator CheckHoldDeadline()
+        {
             var intro = CreateHoldingStudio(out var texture);
             LogAssert.Expect(LogType.Warning, $"Baiyuandian intro: held picture reached its {StudioIntro.MaxPictureHoldSeconds:0}-second limit; removing it.");
             EndPlayback(intro);
@@ -365,13 +371,18 @@ namespace Shared.Baiyuandian.Tests
                 System.TimeSpan.FromSeconds(StudioIntro.MaxPictureHoldSeconds + 2),
                 () => Assert.Fail("The held view or texture outlived its deadline."));
             Assert.IsTrue(intro == null && texture == null);
-            yield return new ExitPlayMode();
         }
 
         [UnityTest]
         public IEnumerator HoldFailureStillFinishesExactlyOnce()
         {
             yield return new EnterPlayMode();
+            yield return CheckHoldFailure();
+            yield return new ExitPlayMode();
+        }
+
+        private static IEnumerator CheckHoldFailure()
+        {
             var intro = CreateHoldingStudio(out var texture);
             intro.ThrowOnHold = true;
             var notifications = 0;
@@ -396,7 +407,6 @@ namespace Shared.Baiyuandian.Tests
                 StudioOpening.FinishedChanged -= Finished;
                 Shared.IntroVideo.IntroVideoLog.Warn = warn;
             }
-            yield return new ExitPlayMode();
         }
 
         private static IEnumerator CheckSceneFrame(LoadSceneMode mode)
@@ -406,6 +416,7 @@ namespace Shared.Baiyuandian.Tests
             var image = intro.GetComponentInChildren<RawImage>();
             var boundary = new AwaitableCompletionSource();
             var waitingForFrameEnd = false;
+            var completedFrame = false;
             // EndOfFrameAsync does not run in the batch Editor; explicitly advance its boundary.
             intro.EndOfSceneFrame = _ =>
             {
@@ -421,12 +432,16 @@ namespace Shared.Baiyuandian.Tests
             try
             {
                 BaiyuandianIntro.EditorPreview = null;
-                yield return EditorSceneManager.LoadSceneAsyncInPlayMode(
+                var load = EditorSceneManager.LoadSceneAsyncInPlayMode(
                     "Packages/com.sharedkit.baiyuandian/Runtime/Studio.unity", new LoadSceneParameters(mode));
-                Assert.IsTrue(waitingForFrameEnd);
+                Assert.IsNotNull(load);
+                // Edit Mode does not wait for a yielded AsyncOperation. Observe the actual sceneLoaded path.
+                yield return new WaitUntil(() => waitingForFrameEnd, System.TimeSpan.FromSeconds(4),
+                    () => Assert.Fail($"{mode} load did not schedule retirement at the frame boundary."));
                 Assert.IsTrue(canvas.enabled);
                 Assert.AreEqual(short.MaxValue, canvas.sortingOrder);
                 Assert.AreSame(texture, image.texture);
+                completedFrame = true;
                 boundary.SetResult();
                 Assert.IsFalse(canvas.enabled, "Retirement disables the canvas before destroying it.");
                 yield return new WaitUntil(() => intro == null && texture == null, System.TimeSpan.FromSeconds(2),
@@ -435,6 +450,10 @@ namespace Shared.Baiyuandian.Tests
             }
             finally
             {
+                if (waitingForFrameEnd && !completedFrame)
+                {
+                    boundary.SetResult();
+                }
                 BaiyuandianIntro.EditorPreview = preview;
             }
         }
