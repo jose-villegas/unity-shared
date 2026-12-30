@@ -40,9 +40,18 @@ namespace Shared.Baiyuandian.Editor
             {
                 return;
             }
-            if (UsesIntro(build.scenes[0]))
+            if (!UsesIntro(build.scenes[0]))
             {
-                context.AddAdditionalPathToStreamingAssets(StudioBake.Video(), BaiyuandianIntro.FileName);
+                return;
+            }
+            if (build.target == BuildTarget.Android && !PlayerSettings.Android.optimizedFramePacing)
+            {
+                UnityEngine.Debug.LogWarning("Baiyuandian: enable Optimized Frame Pacing in Android Player settings "
+                    + "so the intro can request the display's high-refresh modes.");
+            }
+            foreach (var rate in BaiyuandianIntro.FrameRates)
+            {
+                context.AddAdditionalPathToStreamingAssets(StudioBake.Video(rate), BaiyuandianIntro.VideoFileName(rate));
             }
         }
 
