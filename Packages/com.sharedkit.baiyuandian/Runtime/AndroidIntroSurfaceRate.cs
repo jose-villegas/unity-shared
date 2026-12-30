@@ -17,6 +17,7 @@ namespace Shared.Baiyuandian
         private readonly AndroidJavaObject activity;
         private readonly AndroidJavaObject unityPlayer;
         private readonly int rate;
+        private readonly bool debugBuild;
         private AndroidJavaObject holder;
         private AndroidJavaObject votedSurface;
         private bool everVoted;
@@ -26,12 +27,13 @@ namespace Shared.Baiyuandian
 
         internal bool Released => release.IsReleased;
 
-        private AndroidIntroSurfaceRate(AndroidJavaObject activity, AndroidJavaObject unityPlayer, int rate)
+        private AndroidIntroSurfaceRate(AndroidJavaObject activity, AndroidJavaObject unityPlayer, int rate, bool debugBuild)
             : base("android.view.SurfaceHolder$Callback")
         {
             this.activity = activity;
             this.unityPlayer = unityPlayer;
             this.rate = rate;
+            this.debugBuild = debugBuild;
         }
 
         internal static AndroidIntroSurfaceRate Request(int rate)
@@ -46,7 +48,8 @@ namespace Shared.Baiyuandian
                     return null;
                 }
 
-                var request = new AndroidIntroSurfaceRate(activity, unityPlayer, rate);
+                // Request runs on Unity's main thread; the SurfaceHolder callbacks do not.
+                var request = new AndroidIntroSurfaceRate(activity, unityPlayer, rate, Debug.isDebugBuild);
                 activity.Call("runOnUiThread", (AndroidJavaRunnable)request.Attach);
                 return request;
             }
@@ -78,7 +81,7 @@ namespace Shared.Baiyuandian
         {
             if (release.TryAbandon())
             {
-                Debug.LogWarning("Baiyuandian intro: abandoned a queued Android surface clear; the next owner must vote on this surface.");
+                WriteDiagnostic(LogType.Warning, "abandoned a queued Android surface clear; the next owner must vote on this surface.");
                 Report("clear was abandoned before the UI thread claimed it.");
             }
         }
@@ -191,9 +194,21 @@ namespace Shared.Baiyuandian
 
         private void Report(string outcome)
         {
-            if (Debug.isDebugBuild && Interlocked.Exchange(ref reported, 1) == 0)
+            if (debugBuild && Interlocked.Exchange(ref reported, 1) == 0)
             {
-                Debug.Log("Baiyuandian intro: Android surface vote " + outcome);
+                WriteDiagnostic(LogType.Log, "Android surface vote " + outcome);
+            }
+        }
+
+        private static void WriteDiagnostic(LogType level, string message)
+        {
+            try
+            {
+                Debug.unityLogger.Log(level, "Baiyuandian intro: " + message);
+            }
+            catch (Exception)
+            {
+                // Diagnostics must not interrupt a native clear or change its result.
             }
         }
 
@@ -209,7 +224,7 @@ namespace Shared.Baiyuandian
                 if (!warned)
                 {
                     warned = true;
-                    Debug.LogWarning("Baiyuandian intro: Android surface vote could not be cleared: " + exception.Message);
+                    WriteDiagnostic(LogType.Warning, "Android surface vote could not be cleared: " + exception.Message);
                 }
                 return false;
             }

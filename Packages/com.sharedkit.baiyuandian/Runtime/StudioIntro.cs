@@ -82,12 +82,15 @@ namespace Shared.Baiyuandian
             var quit = destroyCancellationToken;
             try
             {
-                while (Time.realtimeSinceStartupAsDouble < until)
+                while (heldCanvas != null && Time.realtimeSinceStartupAsDouble < until)
                 {
                     await Awaitable.NextFrameAsync(quit);
                 }
-                Debug.LogWarning($"Baiyuandian intro: held picture reached its {MaxPictureHoldSeconds:0}-second limit; removing it.");
-                RetirePicture();
+                if (heldCanvas != null)
+                {
+                    Debug.LogWarning($"Baiyuandian intro: held picture reached its {MaxPictureHoldSeconds:0}-second limit; removing it.");
+                    RetirePicture();
+                }
             }
             catch (OperationCanceledException) when (quit.IsCancellationRequested)
             {
@@ -97,7 +100,12 @@ namespace Shared.Baiyuandian
         private void RetirePicture()
         {
             SceneManager.sceneLoaded -= RetireAfterSceneFrame;
+            if (heldCanvas == null)
+            {
+                return;
+            }
             heldCanvas.enabled = false;
+            heldCanvas = null;
             Destroy(gameObject);
         }
 

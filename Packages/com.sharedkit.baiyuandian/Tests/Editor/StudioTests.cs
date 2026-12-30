@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using Shared.Baiyuandian.Editor;
+using Shared.IntroVideo.Editor;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -89,6 +90,28 @@ namespace Shared.Baiyuandian.Tests
             Assert.IsNotNull(AssetDatabase.LoadAssetAtPath<SceneAsset>(empty));
             Assert.IsFalse(StudioBuilder.UsesIntro(empty));
             Assert.IsTrue(StudioBuilder.UsesIntro(subclass));
+        }
+
+        [Test]
+        public void IntroVideoBuilderWiresTheGameSubclassInItsScene()
+        {
+            var scene = EditorSceneManager.NewPreviewScene();
+            try
+            {
+                var intro = IntroVideoBuilder.Build<GameIntro>(scene, null, IntroVideoLayout.Default);
+                Assert.AreSame(intro, scene.GetRootGameObjects().Single().GetComponent<GameIntro>());
+                var player = intro.GetComponent<VideoPlayer>();
+                var screen = intro.GetComponentInChildren<RawImage>();
+                var fields = new SerializedObject(intro);
+                Assert.AreSame(player, fields.FindProperty("player").objectReferenceValue);
+                Assert.AreSame(screen, fields.FindProperty("screen").objectReferenceValue);
+                Assert.AreSame(intro.Sound, player.GetTargetAudioSource(0));
+                Assert.IsFalse(screen.enabled);
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(scene);
+            }
         }
 
         [Test]
