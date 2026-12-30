@@ -1,5 +1,6 @@
 #if UNITY_ANDROID && !UNITY_EDITOR
 using System;
+using System.Threading;
 using UnityEngine;
 using UnityEngine.Android;
 using UnityEngine.Scripting;
@@ -17,7 +18,10 @@ namespace Shared.Baiyuandian
         private readonly AndroidJavaObject unityPlayer;
         private readonly int rate;
         private AndroidJavaObject holder;
-        private bool voted;
+        private AndroidJavaObject votedSurface;
+        private bool everVoted;
+        private int reported;
+        private bool warned;
         private readonly SurfaceVoteRelease release = new();
 
         internal bool Released => release.IsReleased;
@@ -66,6 +70,7 @@ namespace Shared.Baiyuandian
             {
                 // The window can already be gone when Unity shuts down.
                 release.Complete();
+                Report("surface replaced or gone before the clear could be queued.");
             }
         }
 
@@ -74,7 +79,13 @@ namespace Shared.Baiyuandian
             if (release.TryAbandon())
             {
                 Debug.LogWarning("Baiyuandian intro: abandoned a queued Android surface clear; the next owner must vote on this surface.");
+                Report("clear was abandoned before the UI thread claimed it.");
             }
+        }
+
+        internal void ReportTimeout()
+        {
+            Report("clear had not returned at handoff.");
         }
 
         [Preserve]
@@ -90,7 +101,8 @@ namespace Shared.Baiyuandian
         [Preserve]
         public void surfaceDestroyed(AndroidJavaObject unused)
         {
-            voted = false;
+            // SurfaceView is destroying this layer, so its native vote goes with it.
+            ForgetSurface();
         }
 
         private void Attach()
@@ -114,34 +126,33 @@ namespace Shared.Baiyuandian
 
         private void ReleaseOnUiThread()
         {
+            if (!release.TryClaim())
+            {
+                Detach();
+                return;
+            }
             try
             {
-                if (!voted || holder == null || release.IsReleased)
+                if (!everVoted)
                 {
-                    return;
+                    Report("never applied.");
                 }
-                using var surface = holder.Call<AndroidJavaObject>("getSurface");
-                if (surface != null && surface.Call<bool>("isValid") &&
-                    release.TryClaim())
+                else if (votedSurface == null || !votedSurface.Call<bool>("isValid"))
                 {
-                    try
-                    {
-                        surface.Call("setFrameRate", 0f, DefaultCompatibility, SeamlessOnly);
-                    }
-                    catch (Exception exception)
-                    {
-                        Debug.LogWarning("Baiyuandian intro: Android surface vote could not be cleared: " + exception.Message);
-                        return;
-                    }
-                    if (Debug.isDebugBuild)
-                    {
-                        Debug.Log("Baiyuandian intro: Android surface vote cleared.");
-                    }
+                    Report("surface replaced or gone.");
+                }
+                else if (TryClear(votedSurface))
+                {
+                    Report("cleared.");
+                }
+                else
+                {
+                    Report("clear failed.");
                 }
             }
             catch (Exception)
             {
-                // A destroyed surface no longer contributes a vote.
+                Report("surface replaced or gone.");
             }
             finally
             {
@@ -152,6 +163,7 @@ namespace Shared.Baiyuandian
 
         private void Detach()
         {
+            ForgetSurface();
             if (holder == null)
             {
                 return;
@@ -168,7 +180,38 @@ namespace Shared.Baiyuandian
             {
                 holder.Dispose();
                 holder = null;
-                voted = false;
+            }
+        }
+
+        private void ForgetSurface()
+        {
+            votedSurface?.Dispose();
+            votedSurface = null;
+        }
+
+        private void Report(string outcome)
+        {
+            if (Debug.isDebugBuild && Interlocked.Exchange(ref reported, 1) == 0)
+            {
+                Debug.Log("Baiyuandian intro: Android surface vote " + outcome);
+            }
+        }
+
+        private bool TryClear(AndroidJavaObject surface)
+        {
+            try
+            {
+                surface.Call("setFrameRate", 0f, DefaultCompatibility, SeamlessOnly);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                if (!warned)
+                {
+                    warned = true;
+                    Debug.LogWarning("Baiyuandian intro: Android surface vote could not be cleared: " + exception.Message);
+                }
+                return false;
             }
         }
 
@@ -178,18 +221,36 @@ namespace Shared.Baiyuandian
             {
                 return;
             }
+            AndroidJavaObject surface = null;
             try
             {
-                using var surface = holder.Call<AndroidJavaObject>("getSurface");
+                surface = holder.Call<AndroidJavaObject>("getSurface");
                 if (surface != null && surface.Call<bool>("isValid") && release.CanVote)
                 {
+                    if (votedSurface != null && !votedSurface.Call<bool>("equals", surface))
+                    {
+                        // A different Java Surface can still leave the old live layer voting.
+                        // Keep the old reference for release if its clear fails here.
+                        if (votedSurface.Call<bool>("isValid") && !TryClear(votedSurface))
+                        {
+                            return;
+                        }
+                        ForgetSurface();
+                    }
                     surface.Call("setFrameRate", (float)rate, FixedSource, SeamlessOnly);
-                    voted = true;
+                    ForgetSurface();
+                    votedSurface = surface;
+                    surface = null;
+                    everVoted = true;
                 }
             }
             catch (Exception)
             {
                 // The refresh vote is optional; a surface change must not interrupt playback.
+            }
+            finally
+            {
+                surface?.Dispose();
             }
         }
     }

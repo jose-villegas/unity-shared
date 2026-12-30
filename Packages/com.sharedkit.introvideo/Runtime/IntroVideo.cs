@@ -101,6 +101,10 @@ namespace Shared.IntroVideo
 
         protected virtual void Update()
         {
+            if (ended)
+            {
+                return;
+            }
             if (Time.unscaledTime > deadline)
             {
                 IntroVideoLog.LogWarn("The intro video didn't finish in time; going on without it.");
@@ -151,6 +155,12 @@ namespace Shared.IntroVideo
         /// <summary>Apply playback resources immediately before calling Play.</summary>
         protected virtual void OnPlaybackStarting() { }
 
+        /// <summary>Set up the player output just before playback, after any early preparation.</summary>
+        protected virtual void PrepareOutput(VideoPlayer source) { }
+
+        /// <summary>Retain the visible picture instead of destroying its view on handoff.</summary>
+        protected virtual bool HoldPicture(VideoPlayer source) => false;
+
         /// <summary>Playback reached a terminal state and its resources and pacing have been restored.</summary>
         protected virtual void OnPlaybackEnded() { }
 
@@ -159,6 +169,9 @@ namespace Shared.IntroVideo
 
         /// <summary>Abandon a queued release; an already claimed release must complete.</summary>
         protected virtual void CancelPendingRelease() { }
+
+        /// <summary>A claimed release missed the handoff deadline.</summary>
+        protected virtual void OnReleaseTimedOut() { }
 
         /// <summary>Whether the video plays at this opening, beyond the package's own conditions. Read in Awake.</summary>
         protected virtual bool ShouldPlay()
@@ -257,6 +270,7 @@ namespace Shared.IntroVideo
         {
             try
             {
+                PrepareOutput(player);
                 OnPlaybackStarting();
                 PlayVideo(player);
             }
@@ -282,7 +296,7 @@ namespace Shared.IntroVideo
             }
             firstFrame = true;
             UnwatchFirstFrame();
-            screen.texture = source.texture;
+            screen.texture = source.renderMode == VideoRenderMode.RenderTexture ? source.targetTexture : source.texture;
             screen.enabled = true;
             var duration = source.length;
             deadline = Time.unscaledTime + (duration > 0 && !double.IsInfinity(duration)
@@ -356,8 +370,10 @@ namespace Shared.IntroVideo
                     player.prepareCompleted -= OnPrepared;
                 }
             }
-            // Destroy the view and player together so the last shown texture stays intact until they leave.
-            Destroy(gameObject);
+            if (!notify || !firstFrame || !isActiveAndEnabled || !HoldPicture(player))
+            {
+                Destroy(gameObject);
+            }
             if (!notify || PlaybackReleased)
             {
                 RestorePacing();
@@ -391,6 +407,7 @@ namespace Shared.IntroVideo
                     if (Time.realtimeSinceStartupAsDouble >= began + ReleaseLimitSeconds)
                     {
                         IntroVideoLog.LogWarn("Playback rate release did not finish within one second; continuing.");
+                        OnReleaseTimedOut();
                         break;
                     }
                     await Awaitable.NextFrameAsync(quit);

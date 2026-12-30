@@ -37,7 +37,14 @@ namespace Shared.Baiyuandian
 
         protected override void ReleasePlayback()
         {
-            surfaceRate?.Dispose();
+            if (surfaceRate != null)
+            {
+                surfaceRate.Dispose();
+            }
+            else if (videoRate > BaseRate && Debug.isDebugBuild)
+            {
+                Debug.Log("Baiyuandian intro: Android surface vote never applied.");
+            }
         }
 
         protected override bool PlaybackReleased => surfaceRate == null || surfaceRate.Released;
@@ -45,6 +52,11 @@ namespace Shared.Baiyuandian
         protected override void CancelPendingRelease()
         {
             surfaceRate?.CancelPendingClear();
+        }
+
+        protected override void OnReleaseTimedOut()
+        {
+            surfaceRate?.ReportTimeout();
         }
 #endif
 
