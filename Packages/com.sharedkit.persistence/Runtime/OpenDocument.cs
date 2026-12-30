@@ -11,5 +11,16 @@ namespace Shared.Persistence
         internal abstract int Version { get; }
 
         internal abstract Task FlushAsync();
+
+        internal static bool CanUseWorker(ISaveBackend backend)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            // The web has no threads.
+            return false;
+#else
+            const BackendTraits needed = BackendTraits.Inline | BackendTraits.AnyThread;
+            return (backend.Traits & needed) == needed;
+#endif
+        }
     }
 }

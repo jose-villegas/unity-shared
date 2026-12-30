@@ -88,6 +88,17 @@ namespace Shared.Persistence.Tests
             await AssertListed("", "fleet", aside.Detail);
         }
 
+        [Test]
+        public async Task ADamagedValueThatWasGivenUpIsReplaced()
+        {
+            await Write("fleet", "first", null);
+            PlayerPrefs.SetString(prefix + "fleet", "not a save");
+            var document = new Saves(Backend).Open(Type);
+            document.GiveUp(await document.LoadAsync());
+            Assert.AreEqual(SaveStatus.Done, (await document.SaveAsync(new SavesTests.Purse { Cash = 1 })).Status);
+            Assert.AreEqual(1, SavesTests.Current(await new Saves(Reopen(Backend)).Open(Type).LoadAsync()));
+        }
+
         // What is set aside is longer than it was, as it gets a line of its own.
         [TestCase('!')]
         [TestCase('A')]

@@ -19,6 +19,14 @@ namespace Shared.Persistence
         Task<SaveAnswer<T>> LoadAsync(CancellationToken ct = default);
 
         /// <summary>
+        /// The same without holding up the caller, for a screen that is shown meanwhile. Over a backend that is
+        /// <see cref="BackendTraits.Inline"/> and may be called from <see cref="BackendTraits.AnyThread"/> a worker reads
+        /// the save and runs the type's upgrades, so these must not touch Unity objects. Over any other backend it is
+        /// <see cref="LoadAsync"/>. Another request that needs its answer on return waits for it.
+        /// </summary>
+        Task<SaveAnswer<T>> LoadOnWorkerAsync(CancellationToken ct = default);
+
+        /// <summary>
         /// Stores the document if what is stored is still what the game last loaded, saved or was told of
         /// (<see cref="Rebase(SaveAnswer{T})"/>), or if nothing is stored and it knows of nothing.
         /// <para>
@@ -47,6 +55,15 @@ namespace Shared.Persistence
         /// <see cref="SaveStatus.Conflict"/>.
         /// </summary>
         Task<SaveAnswer<T>> SetAsideAsync(CancellationToken ct = default);
+
+        /// <summary>
+        /// The player gives up a save that is <see cref="SaveStatus.Unreadable"/> or of a
+        /// <see cref="SaveStatus.NewerVersion"/>, with the state before it: the next save takes its place in one step, if
+        /// what is stored is still exactly what this answer was about. Until that save is stored, a state before it that
+        /// can be read stays. A game's own backend that itself refuses to write over damage takes no such save: there,
+        /// delete what was given up.
+        /// </summary>
+        void GiveUp(SaveAnswer<T> seen);
 
         /// <summary>
         /// The game has seen this answer: the next save follows the state it brought. Taking that state over or saving

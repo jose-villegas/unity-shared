@@ -61,6 +61,91 @@ namespace Shared.Persistence.Tests
             }
         }
 
+        [Test]
+        public async Task ALoadOnAWorkerHoldsUpNobodyAndComesBackToTheCaller()
+        {
+            var caller = Thread.CurrentThread.ManagedThreadId;
+            var backend = new Slow(BackendTraits.Inline | BackendTraits.AnyThread);
+            await new Saves(backend).Open(Type).SaveAsync(new SavesTests.Purse { Cash = 7 });
+            var purse = new Saves(backend).Open(Type);
+
+            backend.ReadGate.Reset();
+            var load = purse.LoadOnWorkerAsync();
+            Assert.IsFalse(load.IsCompleted);
+            backend.ReadGate.Set();
+
+            Assert.AreEqual(7, SavesTests.Current(await load));
+            Assert.AreEqual(caller, Thread.CurrentThread.ManagedThreadId);
+            Assert.AreNotEqual(caller, backend.ReadOn);
+            // It counts as seen, so the next save follows it.
+            Assert.AreEqual(SaveStatus.Done, (await purse.SaveAsync(new SavesTests.Purse { Cash = 8 })).Status);
+        }
+
+        // The app is paused, or another part of the game loads, while a worker still reads.
+        [Test]
+        public async Task WhatIsDoneOnReturnWaitsForALoadOnAWorker()
+        {
+            var backend = new Slow(BackendTraits.Inline | BackendTraits.AnyThread);
+            await new Saves(backend).Open(Type).SaveAsync(new SavesTests.Purse { Cash = 7 });
+            for (var i = 0; i < 50; i++)
+            {
+                var saves = new Saves(backend);
+                var purse = saves.Open(Type);
+                backend.Reading.Reset();
+                backend.ReadGate.Reset();
+                var first = purse.LoadOnWorkerAsync();
+                Assert.IsTrue(backend.Reading.Wait(10000));
+                ThreadPool.QueueUserWorkItem(_ => backend.ReadGate.Set());
+
+                if (i % 2 == 0)
+                {
+                    var second = purse.LoadAsync();
+                    Assert.IsTrue(second.IsCompleted);
+                    Assert.AreEqual(7, SavesTests.Current(second.Result));
+                }
+                else
+                {
+                    var save = purse.SaveAsync(new SavesTests.Purse { Cash = 9 });
+                    Assert.IsTrue(saves.FlushAsync().IsCompleted);
+                    Assert.IsTrue(save.IsCompleted);
+                    // The game had not seen what is stored when it asked.
+                    Assert.AreEqual(SaveStatus.Conflict, save.Result.Status);
+                }
+
+                Assert.AreEqual(7, SavesTests.Current(await first));
+            }
+        }
+
+        [Test]
+        public async Task AListOnAWorkerHoldsUpNobodyAndComesBackToTheCaller()
+        {
+            var caller = Thread.CurrentThread.ManagedThreadId;
+            var backend = new Slow(BackendTraits.Inline | BackendTraits.AnyThread);
+            var saves = new Saves(backend);
+            await saves.Open(Type).SaveAsync(new SavesTests.Purse { Cash = 7 });
+
+            backend.ReadGate.Reset();
+            var list = saves.ListOnWorkerAsync("pu");
+            Assert.IsFalse(list.IsCompleted);
+            backend.ReadGate.Set();
+
+            CollectionAssert.AreEqual(new[] { "purse" }, (await list).Names);
+            Assert.AreEqual(caller, Thread.CurrentThread.ManagedThreadId);
+            Assert.AreNotEqual(caller, backend.ReadOn);
+        }
+
+        [Test]
+        public void AMainThreadBackendIsNeverReadByAWorker()
+        {
+            var backend = new Slow(BackendTraits.Inline);
+            var saves = new Saves(backend);
+            Assert.IsTrue(saves.Open(Type).LoadOnWorkerAsync().IsCompleted);
+            Assert.AreEqual(Thread.CurrentThread.ManagedThreadId, backend.ReadOn);
+            backend.ReadOn = 0;
+            Assert.IsTrue(saves.ListOnWorkerAsync("").IsCompleted);
+            Assert.AreEqual(Thread.CurrentThread.ManagedThreadId, backend.ReadOn);
+        }
+
         private sealed class Slow : ISaveBackend
         {
             private readonly MemoryBackend stored = new();
@@ -68,6 +153,9 @@ namespace Shared.Persistence.Tests
             internal readonly ManualResetEventSlim Gate = new(true);
             internal readonly ManualResetEventSlim Arrived = new(false);
             internal volatile int WroteOn;
+            internal readonly ManualResetEventSlim ReadGate = new(true);
+            internal readonly ManualResetEventSlim Reading = new(false);
+            internal volatile int ReadOn;
 
             public BackendTraits Traits { get; }
 
@@ -78,6 +166,7 @@ namespace Shared.Persistence.Tests
 
             public Task<BackendAnswer> ReadAsync(string name, bool older)
             {
+                WaitToRead();
                 return stored.ReadAsync(name, older);
             }
 
@@ -96,7 +185,15 @@ namespace Shared.Persistence.Tests
 
             public Task<SaveList> ListAsync(string prefix)
             {
+                WaitToRead();
                 return stored.ListAsync(prefix);
+            }
+
+            private void WaitToRead()
+            {
+                ReadOn = Thread.CurrentThread.ManagedThreadId;
+                Reading.Set();
+                ReadGate.Wait(10000);
             }
         }
     }

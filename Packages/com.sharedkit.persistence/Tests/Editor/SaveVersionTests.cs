@@ -75,7 +75,7 @@ namespace Shared.Persistence.Tests
             Assert.IsNotEmpty(loaded.Detail);
             Assert.IsFalse(loaded.NothingStored);
             Assert.AreEqual(SaveStatus.Unreadable, (await document.SaveAsync(new Purse { Text = "1" })).Status);
-            Assert.That(() => document.Rebase(loaded), Throws.ArgumentException, "Only setting aside or deleting helps");
+            Assert.That(() => document.Rebase(loaded), Throws.ArgumentException, "Nobody gave it up");
             CollectionAssert.AreEqual(bytes, (await server.Elsewhere.ReadAsync("purse", false)).Bytes);
 
             var aside = await document.SetAsideAsync();
@@ -111,6 +111,44 @@ namespace Shared.Persistence.Tests
             Assert.AreEqual("7", (await Load(Third())).Text);
         }
 
+        [Test]
+        public async Task WhatWasGivenUpStaysUntilTheNextSaveIsStored()
+        {
+            await SaveThenDamage();
+            var document = Open(Third());
+            var loaded = await document.LoadAsync();
+            document.GiveUp(loaded);
+            Assert.AreEqual(SaveStatus.Failed, (await document.SaveAsync(new Purse { Text = "impossible" })).Status);
+            await AssertStillOffered();
+            server.AnswerNext(SaveStatus.Failed, "full");
+            Assert.AreEqual(SaveStatus.Failed, (await document.SaveAsync(new Purse { Text = "9" })).Status);
+            await AssertStillOffered();
+            Assert.AreEqual(SaveStatus.Done, (await document.SaveAsync(new Purse { Text = "9" })).Status);
+            Assert.AreEqual(SaveStatus.Done, (await document.SaveAsync(new Purse { Text = "10" })).Status);
+            Assert.AreEqual(10, await Cash());
+            Assert.That(() => document.GiveUp(new SaveAnswer<Purse>(SaveStatus.Done)), Throws.ArgumentException);
+        }
+
+        // It is one state that is given up, not whatever is stored under the name.
+        [Test]
+        public async Task GivingUpOneStateGivesUpNoOther([Values] bool laterVersion)
+        {
+            await SaveThenDamage();
+            var document = Open(Third());
+            document.GiveUp(await document.LoadAsync());
+            var stored = await server.Elsewhere.ReadAsync("purse", false);
+            var other = Encoding.UTF8.GetBytes(laterVersion ? "save 1 json 4 id 0\n{}" : "another");
+            await server.Elsewhere.WriteAsync("purse", other, stored.Revision);
+            var status = laterVersion ? SaveStatus.NewerVersion : SaveStatus.Unreadable;
+            for (var i = 0; i < 2; i++)
+            {
+                Assert.AreEqual(status, (await document.SaveAsync(new Purse { Text = "9" })).Status);
+                Assert.AreEqual(status, (await document.LoadAsync()).Status);
+            }
+
+            CollectionAssert.AreEqual(other, (await server.Elsewhere.ReadAsync("purse", false)).Bytes);
+        }
+
         // The app may be gone before the game saves again, so what was offered has to be stored somewhere.
         [Test]
         public async Task SettingAsideKeepsTheStateBeforeToo()
@@ -132,9 +170,10 @@ namespace Shared.Persistence.Tests
             await SaveThenDamage();
             var document = new Saves(new WithoutOlder(server)).Open(Third());
             var loaded = await document.LoadAsync();
-            Assert.AreEqual(SaveStatus.Unreadable, loaded.Status);
-            Assert.IsFalse(loaded.TryGetCurrent(out _));
-            Assert.That(loaded.Detail, Does.Contain("locked"), "Not the same as having none");
+            Assert.AreEqual(SaveStatus.Failed, loaded.Status, "Not the same as having none");
+            Assert.That(loaded.Detail, Does.Contain("locked"));
+            Assert.That(() => document.GiveUp(loaded), Throws.ArgumentException);
+            Assert.AreEqual(SaveStatus.Failed, (await document.SaveAsync(new Purse { Text = "9" })).Status);
 
             var aside = await document.SetAsideAsync();
             Assert.AreEqual(SaveStatus.Failed, aside.Status);

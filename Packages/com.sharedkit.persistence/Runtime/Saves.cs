@@ -54,6 +54,25 @@ namespace Shared.Persistence
 
         public Task<SaveList> ListAsync(string prefix, CancellationToken ct = default)
         {
+            return Ask(prefix, false, ct);
+        }
+
+        public Task<SaveList> ListOnWorkerAsync(string prefix, CancellationToken ct = default)
+        {
+            return Ask(prefix, OpenDocument.CanUseWorker(backend), ct);
+        }
+
+        public async Task FlushAsync()
+        {
+            // All of them first: what is asked for from here on is not waited for.
+            foreach (var flush in open.Values.Select(document => document.FlushAsync()).ToArray())
+            {
+                await flush;
+            }
+        }
+
+        private Task<SaveList> Ask(string prefix, bool onWorker, CancellationToken ct)
+        {
             if (prefix == null)
             {
                 throw new ArgumentNullException(nameof(prefix));
@@ -66,17 +85,16 @@ namespace Shared.Persistence
 
             var list = new Pending<SaveList>();
             var answer = list.Wait(ct);
-            _ = List(prefix, list);
-            return answer;
-        }
-
-        public async Task FlushAsync()
-        {
-            // All of them first: what is asked for from here on is not waited for.
-            foreach (var flush in open.Values.Select(document => document.FlushAsync()).ToArray())
+            if (onWorker)
             {
-                await flush;
+                Task.Run(() => List(prefix, list));
             }
+            else
+            {
+                _ = List(prefix, list);
+            }
+
+            return answer;
         }
 
         private async Task List(string prefix, Pending<SaveList> list)
