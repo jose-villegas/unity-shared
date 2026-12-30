@@ -4,7 +4,6 @@ using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using Shared.Baiyuandian.Editor;
-using Shared.IntroVideo.Editor;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -85,24 +84,11 @@ namespace Shared.Baiyuandian.Tests
         [Test]
         public void BuildRecognizesAFirstSceneWithOnlyAGameSubclass()
         {
-            var path = AssetDatabase.GenerateUniqueAssetPath("Assets/IntroTest.unity");
-            var original = SceneManager.GetActiveScene();
-            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-            try
-            {
-                Assert.IsTrue(EditorSceneManager.SaveScene(scene, path));
-                Assert.IsFalse(StudioBuilder.UsesIntro(path));
-                IntroVideoBuilder.Build<GameIntro>(scene, null, IntroVideoLayout.Default);
-                Assert.IsTrue(EditorSceneManager.SaveScene(scene));
-                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
-                Assert.IsTrue(StudioBuilder.UsesIntro(path));
-            }
-            finally
-            {
-                SceneManager.SetActiveScene(original);
-                EditorSceneManager.CloseScene(scene, true);
-                AssetDatabase.DeleteAsset(path);
-            }
+            const string empty = "Packages/com.sharedkit.baiyuandian/Tests/Editor/EmptyIntroFixture.unity";
+            const string subclass = "Packages/com.sharedkit.baiyuandian/Tests/Editor/GameIntroFixture.unity";
+            Assert.IsNotNull(AssetDatabase.LoadAssetAtPath<SceneAsset>(empty));
+            Assert.IsFalse(StudioBuilder.UsesIntro(empty));
+            Assert.IsTrue(StudioBuilder.UsesIntro(subclass));
         }
 
         [Test]
